@@ -57,3 +57,5 @@ tests/integration/.seeded
 
 # coding agent agent worktrees
 .agent/worktrees/
+.agents/**
+.agent/skills/lossless-doc-compress
