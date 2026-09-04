@@ -58,4 +58,8 @@ tests/integration/.seeded
 # coding agent agent worktrees
 .agent/worktrees/
 .agents/**
+!.agents/skills/
+!.agents/skills/commit
+!.agents/skills/mutation-testing
+!.agents/skills/running-integration-tests
 .agent/skills/lossless-doc-compress
