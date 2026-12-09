@@ -474,11 +474,6 @@ class CvatConfig(BaseModel):
 
         Never prompts.  The CLI layer prompts for missing credentials
         before opening a client (``cveta2.interfaces.commands._bootstrap``).
-
-        Both halves of the message carry an ``f`` prefix on purpose, matching
-        every other raise in the mutation-gated modules: mutmut's string
-        operator fires on plain literals only, and prose is not behaviour
-        (see the ``do_not_mutate_patterns`` note in pyproject.toml).
         """
         if self.username and self.password:
             return self

@@ -22,8 +22,10 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import pytest
+if TYPE_CHECKING:
+    import pytest
 
 _FAKE_HOME = Path(tempfile.mkdtemp(prefix="cveta2-test-home-"))
 _REPLACED = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME")
@@ -46,14 +48,6 @@ os.environ["XDG_CACHE_HOME"] = str(_FAKE_HOME / ".cache")
 # otherwise read or write the index of the commit in progress.
 for _name in [name for name in os.environ if name.startswith("GIT_")]:
     del os.environ[_name]
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_configure(config: pytest.Config) -> None:
-    """Give each mutation child a root whose cleanup cannot affect siblings."""
-    mutation_root = os.environ.get("PYTEST_DEBUG_TEMPROOT")
-    if mutation_root and os.environ.get("MUTANT_UNDER_TEST"):
-        config.option.basetemp = str(Path(mutation_root) / f"worker-{os.getpid()}")
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:  # noqa: ARG001
