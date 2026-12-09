@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Seed one session's bucket and coco8-dev project on its own CVAT and MinIO.
 
 Reads the JSON fixture files from tests/fixtures/cvat/coco8-dev/ and

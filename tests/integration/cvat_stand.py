@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Inspect and clean the integration user's objects on the session's CVAT.
 
     uv run python tests/integration/cvat_stand.py verify
