@@ -39,50 +39,9 @@ flowchart LR
 
 **Review focus** — [fixture or assertion that exposes a plausible implementation mistake]
 
-### Taskfile checks
+### Checks
 
-Clean-tip acceptance with automatic worker selection uses `CVETA2_TEST_WORKERS=auto uv run --locked task acceptance`. [Taskfile.yml](https://github.com/sv-vibe/cveta2/blob/main/Taskfile.yml)
-
-**Clean-tip acceptance**
-
-- [ ] Before checks, `test -z "$(git status --porcelain --untracked-files=all)"` confirms a clean tip.
-- [ ] `uv lock --check`
-- [ ] `uv run --locked ruff check .`
-- [ ] `uv run --locked ruff format --check .`
-- [ ] `uv run --locked lint-imports`
-- [ ] `uv run --locked mypy .`
-- [ ] `uv run --locked vulture`
-- [ ] `uv run --locked deptry .`
-- [ ] Build the source distribution and wheel in a fresh temporary directory.
-
-  ```bash
-  (
-    set -eu
-    scratch=$(mktemp -d "${TMPDIR:-/tmp}/cveta2-build.XXXXXX")
-    trap 'rm -rf -- "$scratch"' EXIT
-    uv build --out-dir "$scratch"
-  )
-  ```
-- [ ] `HYPOTHESIS_PROFILE=explore uv run --locked pytest --ignore=tests/integration -p no:randomly -n "${CVETA2_TEST_WORKERS:-auto}" --dist loadgroup`
-- [ ] `uv run --locked python -m tests.integration.lifecycle check` — exit 0 available, 3 unavailable, 1 error
-- [ ] `CVETA2_TASK_VERIFICATION=1 uv run --locked pytest --cov -n "${CVETA2_TEST_WORKERS:-auto}" --dist loadgroup`
-- [ ] After coverage, `test -z "$(git status --porcelain --untracked-files=all)"` confirms the run left the tip clean.
-
-**Unit tests**
-
-- [ ] `testmon_env=$(uv run --locked python scripts/testmon_environment.py)`
-- [ ] `uv run --locked pytest --testmon --testmon-env="$testmon_env" --ignore=tests/integration -n "${CVETA2_TEST_WORKERS:-auto}" --dist loadgroup`
-- [ ] `uv run --locked pytest --testmon-noselect --testmon-env="$testmon_env" --ignore=tests/integration -n "${CVETA2_TEST_WORKERS:-auto}" --dist loadgroup`
-
-**Wheel, integration, and advisory mutation checks**
-
-- [ ] `bash scripts/check_wheel.sh`
-- [ ] After a successful preflight, `CVETA2_TASK_VERIFICATION=1 uv run --locked pytest tests/integration -n "${CVETA2_TEST_WORKERS:-auto}" --dist loadgroup`
-- [ ] `uv run --locked python scripts/mutation.py` — for branch changes, append `--base main`
-
-**Optional Ruff fixes before staging**
-
-- [ ] `uv run --locked ruff check --fix --no-unsafe-fixes .`
-- [ ] `uv run --locked ruff format .`
+- [ ] `prek run --stage pre-push --all-files`
+- [ ] If the feature touches CVAT, S3 or ClearML behavior: `uv run --locked task integration` — the preflight exits 0 available, 3 unavailable, 1 error.
 
 **Implementing agent** — After implementation and linting, post a comment on this GitHub issue with a **Linter exclusions** table. Use the columns **Linter**, **Rule or check**, **Location and affected scope**, **Suppression or setting**, and **Reason**. Include one row per exclusion added or changed by this work, including inline suppressions, configuration entries, and command-line overrides. If none were added or changed, comment “Linter exclusions: none.”
