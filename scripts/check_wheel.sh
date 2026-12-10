@@ -5,6 +5,7 @@
 set -euo pipefail
 project=$(cd "$(dirname "$0")/.." && pwd)
 dist=
+release_sources=
 if [ "$#" -gt 0 ]; then
     dist=$(cd "$1" && pwd)
     wheels=("$dist"/*.whl)
@@ -27,6 +28,7 @@ printf 'schema_version: 1\ncvat:\n  host: https://team.example\n  organization: 
 
 # By default uv build creates the sdist first, then builds the wheel from it.
 if [ -z "$dist" ]; then
+    release_sources=$project
     dist="$scratch/dist"
     uv build "$project" --out-dir "$dist"
 fi
@@ -48,11 +50,13 @@ for version in 3.12 3.13; do
     "$python" -Im cveta2 --version > module-version
     diff -u expected-version console-version
     diff -u expected-version module-version
-    "$python" -I - <<'PY'
+    "$python" -I - "$release_sources" <<'PY'
 import re
+import sys
 from importlib.metadata import metadata, requires, version
 from importlib.resources import files
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from PIL import Image
 
@@ -69,6 +73,15 @@ assert "```mermaid" not in description
 # The link rewrite also turns a relative image into a GitHub page URL, which PyPI cannot show.
 assert not re.search(r"!\[[^\]]*\]\([^)]*/blob/", description), "image in the PyPI description points at a GitHub page"
 assert f"/blob/v{version('cveta2')}/GLOSSARY.md#" in description
+if sys.argv[1]:
+    # Only a wheel built from this checkout has corresponding local release sources.
+    prefix = f"https://github.com/sv-vibe/cveta2/blob/v{version('cveta2')}/"
+    destinations = re.findall(r"\]\((" + re.escape(prefix) + r"[^)\s]+)\)", description)
+    for url in destinations:
+        relative = unquote(urlsplit(url.removeprefix(prefix)).path)
+        if relative.lower().endswith(".md"):
+            target = Path(sys.argv[1]) / relative
+            assert target.is_file() and target.stat().st_size, f"Missing or empty published guide: {relative}"
 assert not [line for line in requires("cveta2") or [] if " @ " in line], "direct reference in Requires-Dist"
 config = cveta2.CvatConfig.load()
 assert (config.host, config.organization) == ("https://team.example", "team")
