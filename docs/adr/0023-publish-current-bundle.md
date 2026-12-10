@@ -1,0 +1,7 @@
+# Verify the current editable bundle against its parent
+
+A preparer may need to correct boxes, class names, image roots or splits after inspecting validation findings. Keep a prepared bundle editable and recheck its current contents and expected ClearML parent at publication time.
+
+CSV `verify`, Python DataFrame validation and schema inspection share verification profiles. Reports retain reasons and broken rows, and clean output is optional. Verifying a fetch directory prepares a bundle, archives source tables and reconciles registry classes and parent splits. Blockers suppress the payload. A pending split can survive preparation, leaving the choice with the user. [Verification](../../cveta2/application/use_cases/verify.py) · [Preparation](../../cveta2/domain/bundle/preparation.py) · [Profile cases](../../tests/verification/test_validation.py) · [Bundle interface](../../tests/bundle/test_interfaces.py)
+
+`upload-dataset` validates the edited payload, requires a valid split for each image, rederives the task manifest and checks the remote parent again. Moving a published image between splits requires `--force-resplit` so a version cannot inadvertently change evaluation membership. ClearML receives the annotation CSV, dataset YAML, task manifest and source archive. Images remain external. [Preparation and publication](../../cveta2/application/use_cases/dataset_bundle.py) · [Split policy](../../cveta2/domain/bundle/splits.py) · [Parent checks and payload](../../tests/bundle/test_upload.py) · [Split cases](../../tests/bundle/test_splits.py)

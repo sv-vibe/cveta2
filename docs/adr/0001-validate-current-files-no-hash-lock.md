@@ -1,14 +1,3 @@
 # Validate the current files at publication
 
-Pinned source references use `sv-vibe/cveta2@8bf1e29ad4176e47419c87797b554315798051b3`.
-
-In 0.15, editing a row after preparation invalidated the recorded checksums. Since 0.16, publication reads the files as they are and validates their contents. Users can correct annotations, classes, roots or splits in a prepared bundle.
-
-## What stops publication
-
-- **Invalid content.** Examples include rejected rows, an active class with no bounding box, and an image assigned to multiple splits.
-- **Stale remote state.** Check the ClearML parent again.
-
-## Alternatives considered
-
-An allowlist of editable fields would still prevent correcting individual rows. Requiring the user to run verification again to seal each edit would add a step while checking the same content rules. Both options were rejected. This decision makes the completeness of the publication checks essential. upload tests (`tests/bundle/test_upload.py`)
+Superseded by [0023-publish-current-bundle](0023-publish-current-bundle.md), [0025-freeze-class-expectations-and-reconcile-publication](0025-freeze-class-expectations-and-reconcile-publication.md). [Read the original at 62da5461](https://github.com/sv-vibe/cveta2/blob/62da5461ffe4e57d390cb7c56cf38ae8dcf6f713/docs/adr/0001-validate-current-files-no-hash-lock.md).

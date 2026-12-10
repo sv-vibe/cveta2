@@ -1,0 +1,7 @@
+# Checkpoint CVAT uploads and scope later edits to their target
+
+Uploading images, shapes and issues spans multiple remote calls. Persist the task identity and upload progress so a retry can resume the same selected frames and reconcile existing issues before making another write.
+
+`upload` selects whole images from the CSV, can filter by label or in-progress state, and validates project labels before task creation. Selection options and ordered inputs identify a manifest. Resume uses server frame names and checkpoints. Mark-all-deleted and complete apply requested frame or job changes. Review issues use the job covering the frame, its position and the comment. [Selection](../../cveta2/application/use_cases/upload/planning.py) · [Recovery](../../cveta2/application/use_cases/upload/recovery.py) · [Manifest identity](../../tests/test_upload_manifest.py) · [Review round trip](../../tests/integration/test_review_remediation.py)
+
+`labels` lists, adds, renames, recolors or deletes project labels. `task mark-deleted`, `drop-label`, `delete` and `status` affect frames, selected shapes, the task or job fields respectively. Status applies the supplied fields to every job. The interactive CLI and explicit Python API share task operations. [Task writes](../../cveta2/application/use_cases/task_ops.py) · [Label cases](../../tests/test_labels.py) · [Public task operations](../../tests/test_api_task_ops.py)
