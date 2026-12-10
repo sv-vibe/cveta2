@@ -1,0 +1,5 @@
+# Share application operations behind separate CLI and Python interfaces
+
+CV engineers can choose inputs interactively at the terminal while other programs need explicit choices, typed results and stable imports. Compose both interfaces over the same application ports and domain rules, confining CVAT, ClearML, S3 and filesystem effects to their adapters.
+
+The package exports its historical public names lazily, including `Connection`, `CvatClient`, the managed dataset object and row, result and exception types. This keeps domain imports usable without initializing a remote SDK. CLI dispatch owns prompts, progress and exit status. Python caller-visible SDK exceptions and transfer statistics remain relevant at the integration boundary. [Public exports](../../cveta2/__init__.py) · [Managed Python API](../../cveta2/interfaces/managed_dataset.py) · [Compatibility](../../tests/test_api_compatibility.py) · [Architecture checks](../../tests/test_architecture.py) · [CLI boundary](../../tests/test_cli_boundary.py)
