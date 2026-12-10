@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Exercise the sdist-built wheel as a downstream CLI and Python library user.
-# Usage: check_wheel.sh [DIST_DIR]
-# With DIST_DIR, check the single wheel already there and build nothing.
+# Usage: check_wheel.sh [DIST_DIR [--from-checkout]]
+# Pass --from-checkout when this checkout provided the sources for DIST_DIR.
 set -euo pipefail
 project=$(cd "$(dirname "$0")/.." && pwd)
 dist=
 release_sources=
+if [ "$#" -gt 2 ] || { [ "$#" -eq 2 ] && [ "$2" != --from-checkout ]; }; then
+    echo "Usage: check_wheel.sh [DIST_DIR [--from-checkout]]" >&2
+    exit 2
+fi
+if [ "$#" -eq 2 ]; then
+    release_sources=$project
+fi
 if [ "$#" -gt 0 ]; then
     dist=$(cd "$1" && pwd)
     wheels=("$dist"/*.whl)

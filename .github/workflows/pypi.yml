@@ -52,7 +52,7 @@ jobs:
       - name: Check the files that will be uploaded
         run: |
           uvx 'twine==7.0.0' check --strict dist/*
-          bash scripts/check_wheel.sh dist
+          bash scripts/check_wheel.sh dist --from-checkout
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
