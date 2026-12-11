@@ -1,0 +1,255 @@
+# cveta2 checks, run by git through prek (https://prek.j178.dev).
+#
+#   pre-commit  fixers, static checks and the affected unit tests
+#   commit-msg  Conventional Commits subject
+#   pre-push    read-only versions of the same checks, then every unit test
+#   manual      deptry and property exploration: prek run <id> --stage manual --all-files
+#
+# The gate, read-only:   prek run --stage pre-push --all-files
+# Apply every fix:       prek run --all-files
+minimum_prek_version = "0.6.0"
+
+# A value inherited from another worktree never reaches a hook.
+[default_env]
+UV_PROJECT_ENVIRONMENT = ".venv"
+TESTMON_DATAFILE = ".testmondata"
+COVERAGE_FILE = ".coverage"
+RUFF_CACHE_DIR = ".ruff_cache"
+MYPY_CACHE_DIR = ".mypy_cache"
+
+# Fixers run at commit and stage what they fix; each has a check-only twin at push.
+# The test fixtures are byte-exact test data; the release job writes CHANGELOG.md.
+[[repos]]
+repo = "builtin"
+
+[[repos.hooks]]
+id = "trailing-whitespace"
+args = ["--markdown-linebreak-ext=md"]
+exclude = '^tests/fixtures/|^CHANGELOG\.md$'
+stages = ["pre-commit"]
+stage_fixed = true
+
+[[repos.hooks]]
+id = "trailing-whitespace"
+alias = "trailing-whitespace-check"
+args = ["--markdown-linebreak-ext=md", "--check"]
+exclude = '^tests/fixtures/|^CHANGELOG\.md$'
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "end-of-file-fixer"
+exclude = '^tests/fixtures/|^CHANGELOG\.md$'
+stages = ["pre-commit"]
+stage_fixed = true
+
+[[repos.hooks]]
+id = "end-of-file-fixer"
+alias = "end-of-file-fixer-check"
+args = ["--check"]
+exclude = '^tests/fixtures/|^CHANGELOG\.md$'
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "check-merge-conflict"
+stages = ["pre-commit", "pre-push"]
+
+[[repos.hooks]]
+id = "check-added-large-files"
+stages = ["pre-commit", "pre-push"]
+
+[[repos.hooks]]
+id = "check-toml"
+stages = ["pre-commit", "pre-push"]
+
+# The Kubernetes manifests under tests/integration hold several documents.
+[[repos.hooks]]
+id = "check-yaml"
+args = ["--allow-multiple-documents"]
+stages = ["pre-commit", "pre-push"]
+
+[[repos.hooks]]
+id = "check-json"
+stages = ["pre-commit", "pre-push"]
+
+# The eleven Conventional Commits types with an optional scope and !, and git's
+# own Merge, Revert, fixup! and squash! subjects.
+[[repos.hooks]]
+id = "require-pattern"
+alias = "conventional-commit"
+name = "commit subject is type(scope)!: subject"
+args = ["--multiline", '\A(?:(?:feat|fix|perf|docs|refactor|test|build|ci|chore|style|revert)(?:\([^()\r\n]+\))?!?: \S[^\r\n]*|Merge [^\r\n]+|Revert "[^\r\n]+"|(?:fixup|squash)! [^\r\n]+)$']
+stages = ["commit-msg"]
+
+[[repos]]
+repo = "local"
+
+# Ruff on the files being committed or pushed. --force-exclude keeps [tool.ruff]
+# exclude in force for explicit file names.
+[[repos.hooks]]
+id = "ruff-fix"
+name = "ruff check --fix"
+language = "system"
+entry = "uv run --locked ruff check --fix --no-unsafe-fixes --force-exclude"
+types_or = ["python", "pyi"]
+require_serial = true
+stages = ["pre-commit"]
+stage_fixed = true
+
+[[repos.hooks]]
+id = "ruff-check"
+name = "ruff check"
+language = "system"
+entry = "uv run --locked ruff check --force-exclude"
+types_or = ["python", "pyi"]
+require_serial = true
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "ruff-format"
+name = "ruff format"
+language = "system"
+entry = "uv run --locked ruff format --force-exclude"
+types_or = ["python", "pyi"]
+require_serial = true
+stages = ["pre-commit"]
+stage_fixed = true
+
+[[repos.hooks]]
+id = "ruff-format-check"
+name = "ruff format --check"
+language = "system"
+entry = "uv run --locked ruff format --check --force-exclude"
+types_or = ["python", "pyi"]
+require_serial = true
+stages = ["pre-push"]
+
+# The whole tree again when ruff's configuration or version changes.
+[[repos.hooks]]
+id = "ruff-tree"
+name = "ruff check . && ruff format --check ."
+language = "system"
+shell = "bash"
+entry = "uv run --locked ruff check . && uv run --locked ruff format --check ."
+files = '^(pyproject\.toml|ruff\.toml|\.ruff\.toml|uv\.lock|\.gitignore|prek\.toml)$'
+include_deleted = true
+pass_filenames = false
+stages = ["pre-commit", "pre-push"]
+
+[[repos.hooks]]
+id = "uv-lock-check"
+name = "uv lock --check"
+language = "system"
+entry = "uv lock --check"
+files = '^(pyproject\.toml|uv\.lock|\.python-version|prek\.toml)$'
+include_deleted = true
+pass_filenames = false
+stages = ["pre-commit", "pre-push"]
+
+# Whole-project checks. Each `files` filter names what can change the verdict:
+# sources, the configuration the tool reads, the lock file, the interpreter pin
+# and this file.
+
+# The contracts in [tool.importlinter] constrain imports made by the cveta2 package.
+[[repos.hooks]]
+id = "lint-imports"
+name = "import-linter"
+language = "system"
+entry = "uv run --locked lint-imports"
+files = '^(cveta2/.*\.pyi?|pyproject\.toml|setup\.cfg|\.importlinter|uv\.lock|\.python-version|prek\.toml)$'
+include_deleted = true
+pass_filenames = false
+stages = ["pre-commit", "pre-push"]
+
+# `mypy .` checks every Python file in the repository.
+[[repos.hooks]]
+id = "mypy"
+name = "mypy . (strict)"
+language = "system"
+entry = "uv run --locked mypy ."
+files = '(\.pyi?|^cveta2/py\.typed|^pyproject\.toml|^setup\.cfg|^\.?mypy\.ini|^uv\.lock|^\.python-version|^prek\.toml)$'
+include_deleted = true
+pass_filenames = false
+stages = ["pre-commit", "pre-push"]
+
+# [tool.vulture] paths: cveta2, main.py, tests, scripts.
+[[repos.hooks]]
+id = "vulture"
+name = "vulture"
+language = "system"
+entry = "uv run --locked vulture"
+files = '(\.py|^pyproject\.toml|^uv\.lock|^\.python-version|^prek\.toml)$'
+include_deleted = true
+pass_filenames = false
+stages = ["pre-commit", "pre-push"]
+
+# Unit tests that the change affects. testmon records which code each test runs
+# and selects the tests whose code changed; without .testmondata it runs them all.
+# It does not see data files, so the push hook below runs every test.
+# CVETA2_TEST_WORKERS sets the number of xdist workers. Live tests stay out.
+[[repos.hooks]]
+id = "unit-tests-affected"
+name = "pytest --testmon (affected unit tests)"
+language = "system"
+shell = "bash"
+entry = 'uv run --locked pytest --testmon --ignore=tests/integration -q -n "${CVETA2_TEST_WORKERS:-2}" --dist loadgroup'
+files = '(\.py$|^cveta2/|^tests/|^(pyproject\.toml|uv\.lock|\.python-version|prek\.toml)$)'
+exclude = '^tests/integration/(?!.*\.py$)'
+include_deleted = true
+pass_filenames = false
+stages = ["pre-commit"]
+
+# Every unit test, with the coverage floor of [tool.coverage.report].
+[[repos.hooks]]
+id = "unit-tests"
+name = "pytest --cov (all unit tests)"
+language = "system"
+shell = "bash"
+entry = 'uv run --locked pytest --cov --ignore=tests/integration -q -n "${CVETA2_TEST_WORKERS:-2}" --dist loadgroup'
+files = '(\.py$|^cveta2/|^tests/|^(pyproject\.toml|uv\.lock|\.python-version|\.coveragerc|prek\.toml)$)'
+exclude = '^tests/integration/(?!.*\.py$)'
+include_deleted = true
+pass_filenames = false
+stages = ["pre-push"]
+
+# The hooks above read the working tree, and git pushes commits. A difference
+# between the two means the checks did not see what is being pushed.
+[[repos.hooks]]
+id = "clean-tree"
+name = "working tree matches the commit"
+language = "system"
+shell = "bash"
+entry = """
+dirty=$(git status --porcelain)
+test -z "$dirty" && exit 0
+echo "Uncommitted or untracked files; commit, stash (git stash -u) or ignore them, then push again:"
+echo "$dirty"
+exit 1
+"""
+always_run = true
+pass_filenames = false
+stages = ["pre-push"]
+
+# On request only.
+
+# Declared dependencies against the imports in the code.
+[[repos.hooks]]
+id = "deptry"
+name = "deptry"
+language = "system"
+entry = "uv run --locked deptry ."
+always_run = true
+pass_filenames = false
+stages = ["manual"]
+
+# Randomized property exploration: the hypothesis profile "explore" over the unit tests.
+[[repos.hooks]]
+id = "properties"
+name = "pytest (hypothesis profile explore)"
+language = "system"
+shell = "bash"
+entry = 'uv run --locked pytest --ignore=tests/integration -q -p no:randomly -n "${CVETA2_TEST_WORKERS:-2}" --dist loadgroup'
+env = { HYPOTHESIS_PROFILE = "explore" }
+always_run = true
+pass_filenames = false
+verbose = true
+stages = ["manual"]

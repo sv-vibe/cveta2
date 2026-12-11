@@ -37,7 +37,6 @@ _CACHE_FLAGS: dict[str, tuple[bool, bool]] = {
     "off": (False, False),
 }
 
-# Fixed user-facing prose contains no policy; keep it outside mutation targets.
 _ERR_IMAGES_DIR_CONFLICT = "Параметры несовместимы: передан images_dir= при download_images=False."
 _ERR_PROJECT_UNRESOLVED = "Не удалось определить проект: передайте project= или укажите задачи числовыми ID."
 

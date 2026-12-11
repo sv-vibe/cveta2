@@ -41,8 +41,7 @@ if TYPE_CHECKING:
 _NO_ANNOTATION_LABEL = "__no_annotation__"
 _NO_ANNOTATION_TITLE = "(без аннотаций)"
 
-# Presentation-only literals live at module level so mutation testing does not
-# generate unkillable "change the caption" mutants inside the functions below.
+# Presentation-only literals.
 _LABEL_DISPLAY = {_NO_ANNOTATION_LABEL: _NO_ANNOTATION_TITLE}
 _NO_LABELS_ERROR = "Ошибка: не найдено ни одного instance_label в dataset.csv."
 _LABELS_PROMPT = "Выберите классы для загрузки:"
