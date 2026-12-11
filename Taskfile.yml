@@ -1,7 +1,6 @@
 version: '3'
 
-# Deliberately no sources, generates, status, or completion cache.
-# Commands run sequentially; only the individual tools reuse incremental data.
+# Live infrastructure only. Static checks and unit tests are prek hooks: see prek.toml.
 vars:
   TEST_WORKERS: '{{default "2" .CVETA2_TEST_WORKERS}}'
   # Command-local environment assignments defeat inherited shared-cache overrides.
@@ -13,69 +12,6 @@ vars:
     MYPY_CACHE_DIR={{.ROOT_DIR | shellQuote}}/.mypy_cache
 
 tasks:
-  fix:
-    desc: Apply safe Ruff fixes and formatting before staging
-    cmds:
-      - "{{.RUN}} uv run --locked ruff check --fix --no-unsafe-fixes ."
-      - "{{.RUN}} uv run --locked ruff format ."
-
-  check:
-    desc: Run read-only static and dependency checks
-    cmds:
-      - "{{.RUN}} uv lock --check"
-      - task: _ruff
-      - "{{.RUN}} uv run --locked lint-imports"
-      - "{{.RUN}} uv run --locked mypy ."
-      - "{{.RUN}} uv run --locked vulture"
-      - "{{.RUN}} uv run --locked deptry ."
-
-  _ruff:
-    internal: true
-    cmds:
-      - "{{.RUN}} uv run --locked ruff check ."
-      - "{{.RUN}} uv run --locked ruff format --check ."
-
-  test:
-    desc: Run affected unit tests with worktree-local testmon history
-    cmds:
-      - task: _unit
-        vars: {TESTMON_MODE: '--testmon'}
-
-  test-full:
-    desc: Run every unit test and refresh testmon dependency information
-    cmds:
-      - task: _unit
-        vars: {TESTMON_MODE: '--testmon-noselect'}
-
-  _unit:
-    internal: true
-    vars:
-      TESTMON_ENV:
-        sh: "{{.RUN}} uv run --locked python scripts/testmon_environment.py"
-    cmds:
-      - "{{.RUN}} uv run --locked pytest {{.TESTMON_MODE}} --testmon-env={{.TESTMON_ENV}} --ignore=tests/integration -n {{.TEST_WORKERS}} --dist loadgroup"
-
-  build:
-    desc: Validate packaging in uniquely owned temporary output
-    cmds:
-      - |
-        {{.RUN}} bash -eu -c '
-          scratch=$(mktemp -d "${TMPDIR:-/tmp}/cveta2-build.XXXXXX")
-          trap '\''rm -rf -- "$scratch"'\'' EXIT
-          uv build --out-dir "$scratch"
-        '
-
-  check-wheel:
-    desc: Check the installed wheel with lowest direct dependencies on Python 3.12 and 3.13
-    cmds:
-      - bash scripts/check_wheel.sh
-
-  verify:
-    desc: Development verification (checks, affected units)
-    cmds:
-      - task: check
-      - task: test
-
   infra-check:
     desc: Read-only bounded availability (0 available, 3 unavailable, 1 error)
     cmds:
@@ -87,16 +23,6 @@ tasks:
       - task: infra-check
       - "CVETA2_TASK_VERIFICATION=1 {{.RUN}} uv run --locked pytest tests/integration -n {{.TEST_WORKERS}} --dist loadgroup"
 
-  properties:
-    desc: Randomized unit property exploration
-    cmds:
-      - "HYPOTHESIS_PROFILE=explore {{.RUN}} uv run --locked pytest --ignore=tests/integration -p no:randomly -n {{.TEST_WORKERS}} --dist loadgroup"
-
-  mutation:
-    desc: Advisory changed-function mutation (pass -- --base main for branch mode)
-    cmds:
-      - "{{.RUN}} uv run --locked python scripts/mutation.py {{.CLI_ARGS}}"
-
   _clean-tip:
     internal: true
     cmds:
@@ -107,15 +33,13 @@ tasks:
         }
 
   acceptance:
-    desc: Clean-tip checks, build, properties, preflight and full live coverage
+    desc: Clean-tip checks, properties, preflight and full live coverage
     cmds:
       - task: _clean-tip
       - python3 scripts/acceptance.py stage check
-      - task: check
-      - python3 scripts/acceptance.py stage build
-      - task: build
+      - "{{.RUN}} prek run --stage pre-push --all-files"
       - python3 scripts/acceptance.py stage properties
-      - task: properties
+      - "{{.RUN}} prek run properties --stage manual --all-files"
       - python3 scripts/acceptance.py stage live-tests
       - |
         run_id=${CVETA2_ACCEPTANCE_RUN_ID:-${CVETA2_STAND_RUN_ID:-}}

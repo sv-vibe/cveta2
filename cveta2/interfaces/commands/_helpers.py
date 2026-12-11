@@ -29,8 +29,6 @@ if TYPE_CHECKING:
     from cveta2.domain.storage import CloudStorageInfo
 
 
-# Module level so mutation testing cannot generate unkillable "reword the
-# error" mutants inside :func:`require_host`.
 _MISSING_HOST_MESSAGE = (
     "Ошибка: хост CVAT не настроен.\n"
     "Запустите setup для сохранения настроек:\n  cveta2 setup\n"
