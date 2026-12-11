@@ -106,7 +106,11 @@ def test_staging_and_readback_hash_each_payload_once(remote: SimpleNamespace, tm
     with patch.object(hashlib, "file_digest", wraps=hashlib.file_digest) as digest:
         manifest = LocalPublishState.manifest(remote.payload, _NAMES)
         assert manifest == remote.manifest
-        ClearMLStore().publish_managed(replace(_request(remote), manifest=manifest), record_pending=Mock())
+        request = replace(_request(remote), manifest=manifest)
+        store = ClearMLStore()
+        receipt = store.publish_managed(request, record_pending=Mock())
+        assert digest.call_count == len(_NAMES)
+        assert store.reconcile_managed(replace(request, child_id=receipt.dataset_id)) == receipt
 
     hashed = [Path(call.args[0].name) for call in digest.call_args_list]
     assert sorted(hashed) == sorted(directory / name for directory in (remote.payload, cache) for name in _NAMES)
