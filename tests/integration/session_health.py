@@ -1,4 +1,4 @@
-"""Read-only client probes for a seeded session, on the host or in its runner."""
+"""Read-only client probes for a seeded session, on the host."""
 
 import argparse
 import json
@@ -16,12 +16,8 @@ if TYPE_CHECKING:
 
 
 def cvat() -> None:
-    if os.getenv("CVETA2_SESSION_PROBE_RUNNER"):
-        host, organization = os.environ["INTEGRATION_CVAT_HOST"], os.environ["INTEGRATION_CVAT_ORGANIZATION"]
-        login = (os.environ["CVAT_USERNAME"], os.environ["CVAT_PASSWORD"])
-    else:
-        host, organization = os.environ["CVAT_INTEGRATION_HOST"], os.environ["CVAT_INTEGRATION_ORG"]
-        login = (os.environ["CVAT_INTEGRATION_USER"], os.environ["CVAT_INTEGRATION_PASSWORD"])
+    host, organization = os.environ["CVAT_INTEGRATION_HOST"], os.environ["CVAT_INTEGRATION_ORG"]
+    login = (os.environ["CVAT_INTEGRATION_USER"], os.environ["CVAT_INTEGRATION_PASSWORD"])
     with Client(host, check_server_version=False) as client:
         client.login(login)
         client.organization_slug = organization
@@ -82,10 +78,7 @@ def clearml_files(token: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("registry")
-    parser.add_argument("--runner", action="store_true")
     args = parser.parse_args()
-    if args.runner:
-        os.environ["CVETA2_SESSION_PROBE_RUNNER"] = "1"
     probes: dict[str, Callable[[], None]] = {
         "cvat": cvat,
         "class-api": lambda: registry(args.registry),
