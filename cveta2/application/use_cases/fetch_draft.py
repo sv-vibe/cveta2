@@ -36,7 +36,6 @@ def write_fetch_draft(  # noqa: PLR0913
     output_dir: Path,
     dataset: pd.DataFrame,
     *,
-    project_name: str,
     publication: PublicationSettings | None,
     storage: CloudStorageInfo | None,
     images_dir: Path | Sequence[Path] | None,
@@ -49,25 +48,19 @@ def write_fetch_draft(  # noqa: PLR0913
             logger.warning(BACKUP_NOTICE)
     except (OSError, UploadError) as error:
         logger.warning(f"Черновик dataset.yaml не записан: {error}")
-    _warn_gaps(draft, dataset, project_name, to_cache_folders=not isinstance(images_dir, (Path, type(None))))
+    _warn_gaps(draft, dataset, to_cache_folders=not isinstance(images_dir, (Path, type(None))))
     if draft.api_url is not None:
         _warn_coverage(draft.api_url, draft.empty_classes or [], dataset, services.classes)
     return draft
 
 
-def _warn_gaps(draft: DatasetDraft, dataset: pd.DataFrame, project_name: str, *, to_cache_folders: bool) -> None:
+def _warn_gaps(draft: DatasetDraft, dataset: pd.DataFrame, *, to_cache_folders: bool) -> None:
     """One warning per value the draft lacks, naming the fix.
 
     With *to_cache_folders* the images were meant for the shared cache
     folders, so an empty ``image_path`` means a folder problem this run
     already warned about, never a run without images.
     """
-    if draft.api_url is None:
-        logger.warning(
-            f"Для проекта {project_name!r} в конфигурации нет настроек публикации: в черновике dataset.yaml "
-            "нет назначения ClearML и API классов. Заполните publication в описании проекта общей конфигурации "
-            "или передайте значения команде cveta2 verify (--clearml-project, --dataset-name, --api-url)."
-        )
     if draft.images is None or not draft.images.local_root:
         logger.warning(
             "В черновике dataset.yaml нет локального каталога изображений (выгрузка без изображений): "

@@ -1052,6 +1052,8 @@ class TestFetchIntoCacheFolders:
         assert sorted(path.name for path in (tmp_path / "x").iterdir()) == sorted(_IMAGE_NAMES)
         no_writable = [m for m in capture_logs if "Ни один общий каталог кэша не доступен для записи" in m]
         assert len(no_writable) == 1
+        draft = yaml.safe_load((tmp_path / "out" / "dataset.yaml").read_text())
+        assert draft["images"]["local_root"] == [str(tmp_path / "x")]
         # The images were saved, into the override: only the annotation entries have nowhere to go.
         assert "новые изображения" not in no_writable[0]
         assert "записи кэша аннотаций" in no_writable[0]
@@ -1371,7 +1373,7 @@ def test_fetch_project_writes_draft_next_to_partition_csvs(
         "clearml": {"output_uri": "s3://bkt/.clearml"},
         "images": {"s3_root": ["s3://bkt/data"]},
     }
-    assert any("publication" in message for message in capture_logs)
+    assert not any("publication" in message for message in capture_logs)
 
 
 def test_fetch_selected_tasks_writes_no_draft(normal_fake: LoadedFixtures, tmp_path: Path) -> None:

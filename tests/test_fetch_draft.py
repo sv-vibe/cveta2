@@ -97,7 +97,6 @@ def write(  # noqa: PLR0913
     return write_fetch_draft(
         output,
         dataset,
-        project_name="Retail shelves",
         publication=publication,
         storage=storage,
         images_dir=images_dir,
@@ -129,14 +128,12 @@ def test_known_settings_write_draft_without_gap_warnings(tmp_path: Path, capture
     assert capture_logs == []
 
 
-def test_missing_publication_names_the_team_setting_and_verify(tmp_path: Path, capture_logs: list[str]) -> None:
+def test_missing_publication_writes_a_quiet_draft(tmp_path: Path, capture_logs: list[str]) -> None:
     classes = FakeClassApi()
 
     draft = write(tmp_path, publication=None, storage=None, classes=classes)
 
-    (warning,) = capture_logs
-    assert "publication" in warning
-    assert "cveta2 verify" in warning
+    assert capture_logs == []
     assert draft.clearml is None
     assert draft.api_url is None
     stored = yaml.safe_load((tmp_path / "dataset.yaml").read_text())
@@ -153,11 +150,11 @@ def test_missing_publication_keeps_the_storage_output_uri(tmp_path: Path, captur
     assert yaml.safe_load((tmp_path / "dataset.yaml").read_text())["clearml"] == {
         "output_uri": "s3://my-bucket/.clearml"
     }
-    assert len(matching(capture_logs, "publication")) == 1
+    assert capture_logs == []
 
 
 def test_no_images_warns_about_local_root(tmp_path: Path, capture_logs: list[str]) -> None:
-    draft = write(tmp_path, publication=publication(), images_dir=None)
+    draft = write(tmp_path, publication=None, images_dir=None)
 
     assert draft.images is not None
     assert draft.images.local_root == []
