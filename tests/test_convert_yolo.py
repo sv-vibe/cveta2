@@ -458,6 +458,27 @@ class TestToYolo:
 
         assert not out_dir.exists()
 
+    def test_same_stem_images_need_distinct_label_paths(self, tmp_path: Path) -> None:
+        images = tmp_path / "source"
+        for name in ("a.jpg", "a.png"):
+            make_image(images / name)
+        out = tmp_path / "out"
+        sentinel = out / "labels/train/a.txt"
+        sentinel.parent.mkdir(parents=True)
+        sentinel.write_bytes(b"existing label")
+        rows = [csv_row("a.jpg", split="train"), csv_row("a.png", shape="none", split="train")]
+        csv_path = write_convert_csv(tmp_path, rows)
+        with pytest.raises(Cveta2Error) as caught:
+            convert_to_yolo(csv_path, out, image_dirs=[str(images)], link_mode="copy")
+        assert all(name in str(caught.value) for name in ("a.jpg", "a.png", str(sentinel)))
+        assert sentinel.read_bytes() == b"existing label"
+        assert not (out / "images").exists()
+
+        rows[1]["split"] = "val"
+        convert_to_yolo(write_convert_csv(tmp_path, rows), out, image_dirs=[str(images)], link_mode="copy")
+        assert sentinel.read_text().strip()
+        assert (out / "labels/val/a.txt").read_bytes() == b""
+
     def test_image_in_two_splits_is_placed_only_once(self, tmp_path: Path) -> None:
         """An image listed under two splits lands in the first split's dir only.
 
@@ -934,6 +955,24 @@ class TestFromYoloDatasetSplits:
     def _labelled(root: Path, split: str, stem: str) -> None:
         make_image(root / "images" / split / f"{stem}.jpg")
         _write_yolo_label(root, split, stem, "0 0.5 0.5 0.2 0.2\n")
+
+    @pytest.mark.parametrize("existing", [False, True])
+    def test_duplicate_image_names_report_both_paths_before_writing(self, tmp_path: Path, *, existing: bool) -> None:
+        root = tmp_path / "ds"
+        self._labelled(root, "train", "cam1/a")
+        self._labelled(root, "train", "cam2/a")
+        _write_yolo_yaml(root, ["cat"], ["train"])
+        output = tmp_path / "out.csv"
+        if existing:
+            output.write_bytes(b"original")
+        with pytest.raises(Cveta2Error) as caught:
+            convert_from_yolo(root, output)
+        for directory in ("cam1", "cam2"):
+            assert str(root / "images/train" / directory / "a.jpg") in str(caught.value)
+        if existing:
+            assert output.read_bytes() == b"original"
+        else:
+            assert not output.exists()
 
     def test_split_absent_from_yaml_is_skipped(self, tmp_path: Path) -> None:
         """A missing ``train`` key does not stop val and test from loading.

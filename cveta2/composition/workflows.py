@@ -93,7 +93,6 @@ def fetch_project(client: ApplicationClient, target: fetch.FetchTarget, options:
     write_fetch_draft(
         target.output_dir,
         partition.dataset,
-        project_name=target.project_name,
         publication=publication,
         storage=target.cs_info,
         images_dir=images_dir,
