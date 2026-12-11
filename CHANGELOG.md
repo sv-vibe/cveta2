@@ -2,6 +2,62 @@
 
 <!-- version list -->
 
+## v0.33.3 (2026-12-11)
+
+### Bug Fixes
+
+- **test**: Refresh MinIO and reuse the live task inspection client
+  ([#285](https://github.com/sv-vibe/cveta2/pull/285),
+  [`6933b97`](https://github.com/sv-vibe/cveta2/commit/6933b97a46869a63eb4fd4e934792a030f67711e))
+
+### Build System
+
+- Add prek hooks for static checks, commit subjects and unit tests
+  ([#274](https://github.com/sv-vibe/cveta2/pull/274),
+  [`effabec`](https://github.com/sv-vibe/cveta2/commit/effabecf5e0aa182ae0ead7fc6ac8577def6eb20))
+
+- Drop mutation testing ([#274](https://github.com/sv-vibe/cveta2/pull/274),
+  [`effabec`](https://github.com/sv-vibe/cveta2/commit/effabecf5e0aa182ae0ead7fc6ac8577def6eb20))
+
+- Remove the check, test, build and mutation tasks from Taskfile.yml
+  ([#274](https://github.com/sv-vibe/cveta2/pull/274),
+  [`effabec`](https://github.com/sv-vibe/cveta2/commit/effabecf5e0aa182ae0ead7fc6ac8577def6eb20))
+
+- Replace the Taskfile check and test tasks with prek hooks (#273)
+  ([#274](https://github.com/sv-vibe/cveta2/pull/274),
+  [`effabec`](https://github.com/sv-vibe/cveta2/commit/effabecf5e0aa182ae0ead7fc6ac8577def6eb20))
+
+### Documentation
+
+- Describe the prek hooks in the issue template, AGENTS.md and the ADRs
+  ([#274](https://github.com/sv-vibe/cveta2/pull/274),
+  [`effabec`](https://github.com/sv-vibe/cveta2/commit/effabecf5e0aa182ae0ead7fc6ac8577def6eb20))
+
+### Refactoring
+
+- Run live tests against one checkout-owned Kubernetes stand
+  ([#285](https://github.com/sv-vibe/cveta2/pull/285),
+  [`6933b97`](https://github.com/sv-vibe/cveta2/commit/6933b97a46869a63eb4fd4e934792a030f67711e))
+
+- Simplify the live integration stand lifecycle (#276)
+  ([#285](https://github.com/sv-vibe/cveta2/pull/285),
+  [`6933b97`](https://github.com/sv-vibe/cveta2/commit/6933b97a46869a63eb4fd4e934792a030f67711e))
+
+### Testing
+
+- Cover cleanup after failed tests on fresh and retained stands
+  ([#285](https://github.com/sv-vibe/cveta2/pull/285),
+  [`6933b97`](https://github.com/sv-vibe/cveta2/commit/6933b97a46869a63eb4fd4e934792a030f67711e))
+
+- Drop the option-hint doc test and the AST architecture tests
+  ([#274](https://github.com/sv-vibe/cveta2/pull/274),
+  [`effabec`](https://github.com/sv-vibe/cveta2/commit/effabecf5e0aa182ae0ead7fc6ac8577def6eb20))
+
+- Type the generator used to exercise failed stand teardown
+  ([#285](https://github.com/sv-vibe/cveta2/pull/285),
+  [`6933b97`](https://github.com/sv-vibe/cveta2/commit/6933b97a46869a63eb4fd4e934792a030f67711e))
+
+
 ## v0.33.2 (2026-12-11)
 
 ### Bug Fixes
