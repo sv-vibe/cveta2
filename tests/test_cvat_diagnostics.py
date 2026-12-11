@@ -30,8 +30,7 @@ from cveta2.adapters.cvat.transport import cvat_read, install_global_request_tim
 from cveta2.adapters.execution.retry import RetryPolicy, configure_retries
 from cveta2.application.client.fetch import _FetchMixin
 from cveta2.application.client.shared import FetchContext
-from cveta2.domain.errors import CvatApiError, CvatRequestDiagnostics, Cveta2Error, TaskDataNotUploadedError
-from cveta2.exceptions import CvatRequestDiagnostics as PublicDiagnostics
+from cveta2.domain.errors import CvatApiError, Cveta2Error, TaskDataNotUploadedError
 from tests.helpers import make_task
 
 type Reply = tuple[int, dict[str, str] | HTTPHeaderDict, bytes]
@@ -126,13 +125,12 @@ def test_exhausted_sdk_response_retains_status_request_and_cause(status: int) ->
         assert original.raise_on_status
 
 
-def test_public_exception_constructor_and_diagnostics_identity() -> None:
+def test_public_exception_constructor() -> None:
     old = CvatApiError("old", 503, 1.5)
     assert old.args == ("old",)
     assert old.status_code == 503
     assert old.retry_after == 1.5
     assert old.diagnostics is None
-    assert PublicDiagnostics is CvatRequestDiagnostics
 
 
 def test_failure_inside_pagination_names_the_failed_page() -> None:

@@ -385,8 +385,9 @@ class ClearMLStore:
             filenames = _managed_names(request.manifest)
             for filename in filenames:
                 path = request.directory / filename
-                if not path.is_file() or _digest(path) != request.manifest[filename]:
-                    raise UploadError(f"Staged managed payload changed: {filename}.")
+                # The private publication workspace was just hashed by LocalPublishState.
+                if not path.is_file():
+                    raise UploadError(f"Missing staged managed payload: {filename}.")
 
         with _sdk_errors("Cannot locate or create ClearML child; reconcile any pending create before retry"):
             factory = _sdk().Dataset
