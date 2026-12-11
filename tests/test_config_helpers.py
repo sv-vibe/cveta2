@@ -26,9 +26,10 @@ from cveta2.adapters.config.settings import (
     get_projects_cache_path,
     is_cache_disabled,
     is_interactive_disabled,
+    resolve_images_cache_dir,
+    resolve_images_cache_dirs,
     should_raise_on_fetch_failure,
 )
-from cveta2.config import resolve_images_cache_dir, resolve_images_cache_dirs
 from cveta2.domain.errors import Cveta2Error, MissingCredentialsError
 from tests.helpers import write_split_config_yaml
 

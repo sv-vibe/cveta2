@@ -451,10 +451,9 @@ def test_personal_settings_cannot_be_saved(tmp_path: Path, section: SectionConfi
     assert path.read_bytes() == original
 
 
-@pytest.mark.parametrize("module", ["cveta2.config", "cveta2.composition.configuration"])
 @pytest.mark.parametrize("name", ["ImageCacheConfig", "images_cache_dir_from"])
-def test_personal_cache_settings_are_not_exported(module: str, name: str) -> None:
+def test_personal_cache_settings_are_not_exported(name: str) -> None:
     """Image caches are located only through ``cache_folders`` (``resolve_images_cache_dirs``)."""
-    facade = importlib.import_module(module)
+    facade = importlib.import_module("cveta2.composition.configuration")
     assert name not in facade.__all__
     assert not hasattr(facade, name)
