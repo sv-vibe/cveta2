@@ -3,7 +3,7 @@
 - Before exploring product behavior, read the relevant terms in `GLOSSARY.md` and the decision for the operation in [the ADR index](docs/adr/README.md). For architecture, tests, packaging, releases or repository coordination, use `docs/adr/engineering/glossary.md` and the engineering records in that index.
 - Use the glossary's English terms in issues, code and tests, and its Russian equivalents in user guides. Check existing usage for unlisted terms. Snapshot examples describe the revision cited. Check current behavior in code and identify the affected ADR and rationale when proposing a different decision.
 - When filing a GitHub feature issue, including a child implementation ticket, fill in the Markdown body from `.github/ISSUE_TEMPLATE/feature.md`.
-- For GitHub issue triage, blockers, wayfinding or PR issue references, use `docs/agents/issue-tracker.md`. For stand discovery, admission waits, reconnects, wheel refresh or replay, use `docs/agents/kept-session.md`.
+- For GitHub issue triage, blockers, wayfinding or PR issue references, use `docs/agents/issue-tracker.md`. For live stand setup, testing and teardown, use `docs/agents/kept-session.md`.
 - Static checks and unit tests are `prek` hooks that run at commit and at push; `prek.toml` lists them. `Taskfile.yml` holds the tasks that need the live stand.
 
 ## Documentation

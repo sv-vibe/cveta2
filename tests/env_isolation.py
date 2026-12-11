@@ -3,7 +3,7 @@
 Loaded via ``-p tests.env_isolation`` in ``[tool.pytest.ini_options].addopts``
 so it runs during pytest startup, ahead of every conftest and test module.
 
-The timing is the whole point. ``cveta2/config.py`` evaluates
+The timing is the whole point. ``cveta2/adapters/config/settings.py`` evaluates
 ``CONFIG_DIR = Path.home() / ".config" / "cveta2"`` at import time and then
 bakes ``CONFIG_PATH`` into the default arguments of ``CvatConfig.from_file``
 and ``CvatConfig.save``. Default arguments bind at function-definition time, so
