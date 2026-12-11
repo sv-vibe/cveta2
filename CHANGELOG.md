@@ -2,6 +2,36 @@
 
 <!-- version list -->
 
+## v0.33.1 (2026-12-11)
+
+### Bug Fixes
+
+- **packaging**: Check published guide links against release tag
+  ([#279](https://github.com/sv-vibe/cveta2/pull/279),
+  [`962b004`](https://github.com/sv-vibe/cveta2/commit/962b004860eacb8f93fde018f3489559d278d482))
+
+### Continuous Integration
+
+- Add dependabot ([#272](https://github.com/sv-vibe/cveta2/pull/272),
+  [`62da546`](https://github.com/sv-vibe/cveta2/commit/62da5461ffe4e57d390cb7c56cf38ae8dcf6f713))
+
+### Documentation
+
+- Record current feature decisions and supersede earlier plans
+  ([#282](https://github.com/sv-vibe/cveta2/pull/282),
+  [`d5ee7f2`](https://github.com/sv-vibe/cveta2/commit/d5ee7f277765fe9572c7286d78f1e61355ab6931))
+
+### Testing
+
+- **packaging**: Catch missing guides in release description links
+  ([#279](https://github.com/sv-vibe/cveta2/pull/279),
+  [`962b004`](https://github.com/sv-vibe/cveta2/commit/962b004860eacb8f93fde018f3489559d278d482))
+
+- **packaging**: Verify linked release guides when building the wheel (#278)
+  ([#279](https://github.com/sv-vibe/cveta2/pull/279),
+  [`962b004`](https://github.com/sv-vibe/cveta2/commit/962b004860eacb8f93fde018f3489559d278d482))
+
+
 ## v0.33.0 (2026-12-04)
 
 ### Build System
