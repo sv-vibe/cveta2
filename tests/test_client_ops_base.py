@@ -363,8 +363,8 @@ def test_public_client_observes_mutable_config_before_owned_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Connection settings and public identity use the same current config."""
-    from cveta2.client import CvatClient as PublicCvatClient
-    from cveta2.config import CvatConfig
+    from cveta2 import CvatClient as PublicCvatClient
+    from cveta2 import CvatConfig
 
     cfg = CvatConfig(host="https://old.example", organization="old", username="u", password="p")
     api = MagicMock(spec=CvatApiPort)

@@ -1,17 +1,19 @@
 """Exercise exact managed ClearML publication and known-child recovery."""
 
 import hashlib
+import shutil
 import sys
 import threading
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
 from cveta2.adapters.clearml.bundle import ClearMLStore, ManagedPublishRequest
 from cveta2.adapters.execution.progress import ProgressEvent, observe_progress, phase
+from cveta2.adapters.files.managed_publish_state import LocalPublishState
 from cveta2.domain.bundle.models import UploadError
 from cveta2.domain.configuration.models import ClearMLDestination
 
@@ -95,6 +97,30 @@ def test_managed_publish_replaces_inherited_files_and_reads_back_exact_child(
     assert remote.sdk.get.call_args.kwargs == {"dataset_id": "child"}
     remote.parent.remove_files.assert_not_called()
     remote.parent.add_files.assert_not_called()
+
+
+def test_staging_and_readback_hash_each_payload_once(remote: SimpleNamespace, tmp_path: Path) -> None:
+    cache = tmp_path / "download"
+    shutil.copytree(remote.payload, cache)
+    remote.child.get_local_copy.return_value = str(cache)
+    with patch.object(hashlib, "file_digest", wraps=hashlib.file_digest) as digest:
+        manifest = LocalPublishState.manifest(remote.payload, _NAMES)
+        assert manifest == remote.manifest
+        request = replace(_request(remote), manifest=manifest)
+        store = ClearMLStore()
+        receipt = store.publish_managed(request, record_pending=Mock())
+        assert digest.call_count == len(_NAMES)
+        assert store.reconcile_managed(replace(request, child_id=receipt.dataset_id)) == receipt
+
+    hashed = [Path(call.args[0].name) for call in digest.call_args_list]
+    assert sorted(hashed) == sorted(directory / name for directory in (remote.payload, cache) for name in _NAMES)
+
+
+def test_missing_staged_payload_declines_before_creation(remote: SimpleNamespace) -> None:
+    (remote.payload / "dataset.csv").unlink()
+    with pytest.raises(UploadError, match=r"dataset\.csv"):
+        ClearMLStore().publish_managed(_request(remote), record_pending=Mock())
+    remote.sdk.create.assert_not_called()
 
 
 def test_managed_publish_declines_stale_parent_before_recording_create_intent(remote: SimpleNamespace) -> None:

@@ -114,43 +114,43 @@ _EXPORTS = {
     "update_labels": ("cveta2.api", "update_labels"),
     "upload": ("cveta2.api", "upload"),
     "whats_new": ("cveta2.api", "whats_new"),
-    "CvatClient": ("cveta2.client", "CvatClient"),
-    "FetchContext": ("cveta2.client", "FetchContext"),
-    "CvatConfig": ("cveta2.config", "CvatConfig"),
-    "IgnoredTask": ("cveta2.config", "IgnoredTask"),
-    "PartitionResult": ("cveta2.dataset_partition", "PartitionResult"),
+    "CvatClient": ("cveta2.composition.client", "CvatClient"),
+    "FetchContext": ("cveta2.composition.client", "FetchContext"),
+    "CvatConfig": ("cveta2.adapters.config.settings", "CvatConfig"),
+    "IgnoredTask": ("cveta2.application.settings", "IgnoredTask"),
+    "PartitionResult": ("cveta2.domain.partition", "PartitionResult"),
     "partition_annotations_df": (
-        "cveta2.dataset_partition",
+        "cveta2.domain.partition",
         "partition_annotations_df",
     ),
-    "CvatApiError": ("cveta2.exceptions", "CvatApiError"),
-    "Cveta2Error": ("cveta2.exceptions", "Cveta2Error"),
+    "CvatApiError": ("cveta2.domain.errors", "CvatApiError"),
+    "Cveta2Error": ("cveta2.domain.errors", "Cveta2Error"),
     "InteractiveModeRequiredError": (
-        "cveta2.exceptions",
+        "cveta2.domain.errors",
         "InteractiveModeRequiredError",
     ),
-    "LabelsMismatchError": ("cveta2.exceptions", "LabelsMismatchError"),
-    "MissingCredentialsError": ("cveta2.exceptions", "MissingCredentialsError"),
-    "MissingHostError": ("cveta2.exceptions", "MissingHostError"),
-    "ProjectNotFoundError": ("cveta2.exceptions", "ProjectNotFoundError"),
-    "TaskDataNotUploadedError": ("cveta2.exceptions", "TaskDataNotUploadedError"),
-    "TaskNotFoundError": ("cveta2.exceptions", "TaskNotFoundError"),
-    "CSV_COLUMNS": ("cveta2.models", "CSV_COLUMNS"),
-    "JOB_STAGES": ("cveta2.models", "JOB_STAGES"),
-    "JOB_STATES": ("cveta2.models", "JOB_STATES"),
-    "AnnotationRecord": ("cveta2.models", "AnnotationRecord"),
-    "BBoxAnnotation": ("cveta2.models", "BBoxAnnotation"),
-    "DeletedImage": ("cveta2.models", "DeletedImage"),
-    "ImageWithoutAnnotations": ("cveta2.models", "ImageWithoutAnnotations"),
-    "JobStage": ("cveta2.models", "JobStage"),
-    "JobState": ("cveta2.models", "JobState"),
-    "LabelAttributeInfo": ("cveta2.models", "LabelAttributeInfo"),
-    "LabelInfo": ("cveta2.models", "LabelInfo"),
-    "ProjectAnnotations": ("cveta2.models", "ProjectAnnotations"),
-    "ProjectInfo": ("cveta2.models", "ProjectInfo"),
-    "Split": ("cveta2.models", "Split"),
-    "TaskAnnotations": ("cveta2.models", "TaskAnnotations"),
-    "TaskInfo": ("cveta2.models", "TaskInfo"),
+    "LabelsMismatchError": ("cveta2.domain.errors", "LabelsMismatchError"),
+    "MissingCredentialsError": ("cveta2.domain.errors", "MissingCredentialsError"),
+    "MissingHostError": ("cveta2.domain.errors", "MissingHostError"),
+    "ProjectNotFoundError": ("cveta2.domain.errors", "ProjectNotFoundError"),
+    "TaskDataNotUploadedError": ("cveta2.domain.errors", "TaskDataNotUploadedError"),
+    "TaskNotFoundError": ("cveta2.domain.errors", "TaskNotFoundError"),
+    "CSV_COLUMNS": ("cveta2.domain.models", "CSV_COLUMNS"),
+    "JOB_STAGES": ("cveta2.domain.models", "JOB_STAGES"),
+    "JOB_STATES": ("cveta2.domain.models", "JOB_STATES"),
+    "AnnotationRecord": ("cveta2.domain.models", "AnnotationRecord"),
+    "BBoxAnnotation": ("cveta2.domain.models", "BBoxAnnotation"),
+    "DeletedImage": ("cveta2.domain.models", "DeletedImage"),
+    "ImageWithoutAnnotations": ("cveta2.domain.models", "ImageWithoutAnnotations"),
+    "JobStage": ("cveta2.domain.models", "JobStage"),
+    "JobState": ("cveta2.domain.models", "JobState"),
+    "LabelAttributeInfo": ("cveta2.domain.models", "LabelAttributeInfo"),
+    "LabelInfo": ("cveta2.domain.models", "LabelInfo"),
+    "ProjectAnnotations": ("cveta2.domain.models", "ProjectAnnotations"),
+    "ProjectInfo": ("cveta2.domain.models", "ProjectInfo"),
+    "Split": ("cveta2.domain.models", "Split"),
+    "TaskAnnotations": ("cveta2.domain.models", "TaskAnnotations"),
+    "TaskInfo": ("cveta2.domain.models", "TaskInfo"),
 }
 
 
@@ -170,6 +170,7 @@ def __getattr__(name: str) -> object:
 
 
 if TYPE_CHECKING:
+    from cveta2.adapters.config.settings import CvatConfig
     from cveta2.api import (
         Connection,
         DatasetInputError,
@@ -208,10 +209,9 @@ if TYPE_CHECKING:
         whats_new,
     )
     from cveta2.application.ports.cvat import CvatApiPort
-    from cveta2.client import CvatClient, FetchContext
-    from cveta2.config import CvatConfig, IgnoredTask
-    from cveta2.dataset_partition import PartitionResult, partition_annotations_df
-    from cveta2.exceptions import (
+    from cveta2.application.settings import IgnoredTask
+    from cveta2.composition.client import CvatClient, FetchContext
+    from cveta2.domain.errors import (
         CvatApiError,
         Cveta2Error,
         InteractiveModeRequiredError,
@@ -222,7 +222,7 @@ if TYPE_CHECKING:
         TaskDataNotUploadedError,
         TaskNotFoundError,
     )
-    from cveta2.models import (
+    from cveta2.domain.models import (
         CSV_COLUMNS,
         JOB_STAGES,
         JOB_STATES,
@@ -240,3 +240,4 @@ if TYPE_CHECKING:
         TaskAnnotations,
         TaskInfo,
     )
+    from cveta2.domain.partition import PartitionResult, partition_annotations_df
