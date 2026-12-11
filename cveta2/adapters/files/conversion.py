@@ -243,12 +243,15 @@ def _validate_yolo_output(ctx: ExportContext) -> None:
     for directory in directories:
         if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
             raise Cveta2Error(f"Ошибка: небезопасный каталог разметки YOLO: {directory}")
-    destinations = {
-        labels / split / f"{Path(name).stem}.txt"
-        for name, split in ctx.df[["image_name", "split"]].itertuples(index=False, name=None)
-    }
-    destinations.add(ctx.output_dir / "dataset.yaml")
-    for destination in sorted(destinations):
+    label_sources: dict[Path, str] = {}
+    for name, split in ctx.df[["image_name", "split"]].itertuples(index=False, name=None):
+        destination = labels / split / f"{Path(name).stem}.txt"
+        previous = label_sources.setdefault(destination, name)
+        if previous != name:
+            raise Cveta2Error(
+                f"Ошибка: изображения {previous!r} и {name!r} используют один файл разметки: {destination}"
+            )
+    for destination in [*label_sources, ctx.output_dir / "dataset.yaml"]:
         if destination.is_symlink() or (destination.exists() and not destination.is_file()):
             raise Cveta2Error(f"Ошибка: небезопасный путь вывода YOLO: {destination}")
 
