@@ -81,8 +81,12 @@ def _live_session(request: pytest.FixtureRequest, saved: dict[str, str]) -> Iter
     for name in tuple(os.environ):
         if name.startswith(("CVAT_", "AWS_", "CLEARML_", "MINIO_")) or name == "CLASS_API_URL":
             del os.environ[name]
+    namespace = saved.get("CVETA2_TEST_NAMESPACE")
     try:
-        run = lifecycle.prepare(REPO_ROOT, notify=lambda m: _notify(request, m))
+        if namespace:
+            run = lifecycle.connect_kept_session(REPO_ROOT, namespace)
+        else:
+            run = lifecycle.prepare(REPO_ROOT, notify=lambda m: _notify(request, m))
     except lifecycle.LifecycleError as error:
         refusal = "\n".join(error.lines)
     except BaseException:
@@ -96,23 +100,30 @@ def _live_session(request: pytest.FixtureRequest, saved: dict[str, str]) -> Iter
         os.environ.update(saved)
         pytest.fail(refusal, pytrace=False)
     os.environ[LIVE_EXPORTED_VARIABLE] = json.dumps(sorted(set(os.environ) - set(saved) | set(run.exported)))
-    _notify(request, f"live session {run.namespace} is ready (run {run.run_id})")
+    _notify(request, f"live session {run.namespace} is ready")
     try:
         yield run
     finally:
         try:
-            failed = lifecycle.finish(run)
-            kept = "kept" if lifecycle.keep_data() else "deleted"
-            _notify(request, f"live session {run.namespace}: {'cleanup incomplete' if failed else kept}")
-            if failed:
-                pytest.fail(
-                    f"session namespace '{run.namespace}' is not fully removed; retry with "
-                    f"{lifecycle.MODULE} stop {run.namespace}; see the output above.",
-                    pytrace=False,
-                )
+            if namespace:
+                run.stop_forwards()
+            else:
+                _finish_owned_run(request, run)
         finally:
             os.environ.clear()
             os.environ.update(saved)
+
+
+def _finish_owned_run(request: pytest.FixtureRequest, run: lifecycle.Session) -> None:
+    failed = lifecycle.finish(run)
+    kept = "kept" if lifecycle.keep_data() else "deleted"
+    _notify(request, f"live session {run.namespace}: {'cleanup incomplete' if failed else kept}")
+    if failed:
+        pytest.fail(
+            f"session namespace '{run.namespace}' is not fully removed; retry with "
+            f"{lifecycle.MODULE} stop {run.namespace}; see the output above.",
+            pytrace=False,
+        )
 
 
 def _env(key: str, default: str) -> str:
