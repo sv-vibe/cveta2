@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v0.33.2 (2026-12-11)
+
+### Bug Fixes
+
+- Reject ambiguous YOLO names and allow fetch without publication settings
+  ([#284](https://github.com/sv-vibe/cveta2/pull/284),
+  [`0f08be9`](https://github.com/sv-vibe/cveta2/commit/0f08be9edf5570630c4b1cfbddba6968ddaca9a8))
+
+### Testing
+
+- Check optional publication settings in the complete fetch workflow
+  ([#284](https://github.com/sv-vibe/cveta2/pull/284),
+  [`0f08be9`](https://github.com/sv-vibe/cveta2/commit/0f08be9edf5570630c4b1cfbddba6968ddaca9a8))
+
+- Preserve the explicit image root in the generated fetch draft
+  ([#284](https://github.com/sv-vibe/cveta2/pull/284),
+  [`0f08be9`](https://github.com/sv-vibe/cveta2/commit/0f08be9edf5570630c4b1cfbddba6968ddaca9a8))
+
+
 ## v0.33.1 (2026-12-11)
 
 ### Bug Fixes
