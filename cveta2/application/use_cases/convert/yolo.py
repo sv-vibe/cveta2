@@ -196,6 +196,11 @@ def _dataset_images(
         raise Cveta2Error(
             f"Ошибка: не найдено {len(missing)} изображений из списка: {preview_names(missing)}. CSV не записан."
         )
+    by_name: dict[str, Path] = {}
+    for _, path in images:
+        previous = by_name.setdefault(path.name, path)
+        if previous != path:
+            raise Cveta2Error(f"Ошибка: совпадают имена изображений: {previous} и {path}. Переименуйте файлы.")
     return images
 
 
