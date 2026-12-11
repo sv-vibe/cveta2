@@ -2,6 +2,60 @@
 
 <!-- version list -->
 
+## v0.34.0 (2026-12-11)
+
+### Bug Fixes
+
+- Check exhaustive architecture layers against the retained public modules
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+### Build System
+
+- Add prek hooks for static checks, commit subjects and unit tests
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+- Drop mutation testing ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+- Remove the check, test, build and mutation tasks from Taskfile.yml
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+### Documentation
+
+- Describe the prek hooks in the issue template, AGENTS.md and the ADRs
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+### Performance Improvements
+
+- Hash private staged publication files once and verify downloaded bytes
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+### Refactoring
+
+- Retire compatibility facades and reuse staged payload digests
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+- Retire root forwarding modules and document their supported imports
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+### Testing
+
+- Count cached payload reads on finalized-child reconciliation
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+- Drop the option-hint doc test and the AST architecture tests
+  ([#287](https://github.com/sv-vibe/cveta2/pull/287),
+  [`a81e669`](https://github.com/sv-vibe/cveta2/commit/a81e669634787bc8f8779d3e5d700fecddd3bfb2))
+
+
 ## v0.33.3 (2026-12-11)
 
 ### Bug Fixes
