@@ -1,5 +1,5 @@
 # Verify a revision in an owned live session
 
-A simulated CVAT, object store or ClearML service cannot exercise all server interactions. Bind live acceptance to a revision, a run ID and an owned stand so concurrent runs can identify what they verified and reconcile interrupted teardown.
+The integration tests use CVAT, MinIO and ClearML in a fresh Kubernetes namespace. The normal pytest fixture creates and tears down its stand. A developer can keep a stand, connect to it for multiple test invocations and stop it explicitly. A checkout verifies the owner label and recorded namespace UID before acting on a kept stand. Deletion also carries UID and resource version preconditions.
 
-The task runner offers affected and full tests, property and mutation checks, and clean-tip acceptance. Supervised acceptance uses a detached checkout, quota admission, a run ID and durable receipts for test, teardown and cleanup outcomes. A kept session can be inspected or handed off. GitHub Issues now owns intake and dependencies, including imported SIP identifiers. [Task definitions](../../Taskfile.yml) · [Acceptance supervisor](../../scripts/acceptance.py) · [Stand lifecycle](../../tests/integration/lifecycle.py) · [Kept sessions](../agents/kept-session.md) · [Tracker policy](../agents/issue-tracker.md)
+[Stand lifecycle](../../tests/integration/lifecycle.py) · [Running the tests](../agents/kept-session.md)

@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from cveta2.application.ports.cvat import CvatApiPort
     from cveta2.domain.managed.publication import ManagedPublicationPreview
 
 
@@ -98,11 +99,6 @@ def _versions(fixture: Scenario) -> set[str]:
     }
 
 
-def _tasks(fixture: Scenario) -> set[int]:
-    with CvatClient(fixture.config) as client:
-        return {task.id for project in fixture.projects for task in client.api.get_project_tasks(project)}
-
-
 def _same_payload(parent: ManagedDataset, staged: ManagedDataset) -> bool:
     prior = read_snapshot(parent.directory)
     current = read_snapshot(staged.directory)
@@ -129,17 +125,21 @@ class Cycle:
     parent: ManagedDataset
     version: str
     reads: BodyReads
+    api: CvatApiPort
+
+    def task_ids(self) -> set[int]:
+        return {task.id for project in self.fixture.projects for task in self.api.get_project_tasks(project)}
 
     def update(self, label: str, *, fetched: set[int], objects: list[str]) -> ManagedDataset:
         before = _versions(self.fixture)
-        task_ids = _tasks(self.fixture)
+        task_ids = self.task_ids()
         self.reads.reset()
         draft = ManagedDataset.update_from(
             version_id=self.version, output=self.root / label, raw=True, save_tasks=True, skip_validation=False
         )
         self.reads.check(draft, tasks=fetched, objects=objects)
         assert _versions(self.fixture) == before
-        assert _tasks(self.fixture) == task_ids
+        assert self.task_ids() == task_ids
         assert read_snapshot(draft.directory).expected_parent == self.version
         return draft
 
@@ -149,7 +149,7 @@ class Cycle:
         from clearml import Dataset
 
         before = _versions(self.fixture)
-        tasks = _tasks(self.fixture)
+        tasks = self.task_ids()
         preview = draft.verify(for_publish=True)
         assert preview.report_path.is_file()
         assert preview.errors_csv.is_file()
@@ -173,7 +173,7 @@ class Cycle:
                 self.parent = ManagedDataset.get(version_id=self.version, output=self.root / f"checkout-{self.version}")
                 assert self.parent.verify().ready
         assert _versions(self.fixture) == (before | {self.version})
-        assert _tasks(self.fixture) == tasks
+        assert self.task_ids() == tasks
         summary = {
             "dataset": self.fixture.reference,
             "draft": str(draft.directory),
@@ -189,7 +189,7 @@ class Cycle:
         return outcome, preview
 
 
-def _start(root: Path, fixture: Scenario, observer: BodyReads) -> Cycle:
+def _start(root: Path, fixture: Scenario, observer: BodyReads, api: CvatApiPort) -> Cycle:
     initial = _first_fetch(root / "first", fixture)
     path = initial.directory / "dataset.csv"
     rows = pd.read_csv(path, dtype=str, keep_default_na=False)
@@ -200,7 +200,7 @@ def _start(root: Path, fixture: Scenario, observer: BodyReads) -> Cycle:
     assert _versions(fixture) == {first.dataset_id}
     downloaded = ManagedDataset.get(version_id=first.dataset_id, output=root / "first-checkout")
     assert downloaded.verify().ready
-    return Cycle(root, fixture, downloaded, first.dataset_id, observer)
+    return Cycle(root, fixture, downloaded, first.dataset_id, observer, api)
 
 
 def _source_csv(fixture: Scenario, *, quarantine: str | None = None) -> None:
@@ -259,11 +259,11 @@ def _rename_used_class(cycle: Cycle, registry: _Registry) -> None:
 
 def run_repeat_cycles(root: Path, fixture: Scenario, patch: pytest.MonkeyPatch) -> None:
     """Drive repeated public operations while checking remote version count and task inventory."""
-    with _mutable_registry(root / "registry") as registry:
+    with _mutable_registry(root / "registry") as registry, CvatClient(fixture.config) as inspector:
         patch.setenv("CLASS_API_URL", registry.url)
         reads = BodyReads()
         patch.setenv("CVETA2_DISABLE_CACHE", "true")
-        cycle = _start(root, fixture, reads)
+        cycle = _start(root, fixture, reads, inspector.api)
         reads.attach(patch)
         unchanged = cycle.update("unchanged", fetched=set(), objects=[])
         assert cycle.assess(unchanged)[0] == "unchanged"
