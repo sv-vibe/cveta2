@@ -103,12 +103,7 @@ class _ClientBase:
     def _require_api(self, method_name: str) -> "CvatApiPort":
         """Return the injected or persistent API port, or raise.
 
-        Both halves of the message carry an ``f`` prefix on purpose, as in
-        the public credential check: mutmut's string operator fires
-        on plain literals only, and the usage hint is prose, not behaviour
-        (see the ``do_not_mutate_patterns`` note in pyproject.toml).  What *is*
-        behaviour -- that the message names the operation the caller asked for
-        -- stays pinned by the interpolated ``method_name``.
+        The message names the operation the caller asked for.
         """
         api = self._api or self._persistent_api
         if api is None:

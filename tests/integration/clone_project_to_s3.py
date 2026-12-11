@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 r"""Clone a CVAT project, moving all task images to an existing S3 cloud storage.
 
 Downloads frames from the source project, uploads them to the S3 bucket

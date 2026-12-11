@@ -315,11 +315,7 @@ class TestMarkFramesDeletedByIds:
 
 class TestDeleteTask:
     def test_forwards_the_task_id_to_the_port(self) -> None:
-        """``delete_task`` is destructive and had only an integration test.
-
-        mutmut reported it as uncovered, so nothing pinned *which* task the
-        call destroys.
-        """
+        """``delete_task`` is destructive: pin *which* task the call destroys."""
         api = MagicMock(spec=CvatApiPort)
         client = _client_with_api(api)
 

@@ -24,10 +24,7 @@ if TYPE_CHECKING:
 
 type OnCancel = Literal["exit", "none"]
 
-# Shared captions. These stay named rather than inline because they are
-# *parameter defaults*, the one presentation surface
-# `[tool.mutmut].do_not_mutate_patterns` cannot reach: a line pattern matches
-# call sites, not `def` signatures, and mutmut does mutate string defaults.
+# Shared captions, used as parameter defaults.
 _CANCELLED = "Отменено."
 _VALUE_NOT_SET = "Значение не указано."
 _NOTHING_SELECTED = "Ничего не выбрано."

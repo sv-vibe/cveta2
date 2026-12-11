@@ -89,7 +89,6 @@ include = [
 [dependency-groups]
 dev = [
     "boto3-stubs>=1.42.49",
-    "mutmut>=3.7.0",
     "mypy>=2.3.0",
     "pandas-stubs>=2.3.3.260113",
     "pytest>=9.1.1",
@@ -158,10 +157,7 @@ mask_initial_release = false
 [tool.ruff]
 line-length = 120
 # vendor/ and local/ need no entry here: both are gitignored, and ruff
-# respects .gitignore. mutants/ is gitignored too but must stay listed --
-# ruff would otherwise see mutmut's copy of the tree when it is passed
-# explicitly. mypy needs all three, since it ignores .gitignore.
-exclude = ["mutants/**"]
+# respects .gitignore. mypy needs both, since it ignores .gitignore.
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -193,10 +189,9 @@ python_version = "3.12"
 strict = true
 warn_return_any = true
 warn_unused_configs = true
-# mutants/ holds mutmut's copy of the tree; without it mypy sees two `cveta2`
-# packages and fails with a duplicate-module error. vendor/ is only a leftover
-# CVAT checkout in older clones - mypy, unlike ruff, ignores .gitignore.
-exclude = ["vendor/", "local/", "mutants/"]
+# vendor/ is only a leftover CVAT checkout in older clones - mypy, unlike ruff,
+# ignores .gitignore.
+exclude = ["vendor/", "local/"]
 enable_error_code = ["explicit-override"]
 
 [[tool.mypy.overrides]]
@@ -220,60 +215,6 @@ addopts = ["-v", "--tb=short", "-n", "auto", "--dist", "loadgroup", "-p", "tests
 markers = [
     "integration: live test on the session's own CVAT, MinIO and ClearML (every test under tests/integration); exclude with -m 'not integration'",
 ]
-
-[tool.mutmut]
-# scripts/mutation.py derives only_mutate from each change and runs mutmut in a
-# fresh workspace, so nothing here describes a scope or a cache.
-source_paths = ["cveta2"]
-# `-n 0` is mandatory: mutmut runs pytest.main() inside each forked child and
-# the global addopts `-n auto` would spawn a full xdist pool per mutant. These
-# args are appended last, so this `-n` wins.
-#
-# Live services and package architecture checks run outside the mutation suite.
-pytest_add_cli_args = [
-    "-n", "0", "-p", "no:cacheprovider", "-p", "no:randomly", "--no-cov",
-    "--ignore=tests/integration",
-    "--ignore=tests/test_architecture.py",
-]
-pytest_add_cli_args_test_selection = ["tests/"]
-# Presentation is not behaviour. Log lines, progress bars and the text of a
-# `sys.exit` are things a person reads, and the only test that can kill a
-# mutation of them is one that pins their wording - a change-detector that
-# makes every copy edit a test edit.
-#
-# These patterns are the ONE place that exclusion is declared. Do not instead
-# restructure source to hide a literal from mutation testing: hoisting a
-# progress-bar caption into a module-level constant works (mutmut only mutates
-# code inside a top-level function), but it buys a green gate by making the
-# code worse, and every later feature pays the cost of the indirection.
-# Presentation surface belongs here; if a new one appears, add it here.
-#
-# Matching is `re.search` per line, and a matched line skips every *expression*
-# starting on it together with its children - so `for x in tqdm(items, ...)`
-# suppresses the bar and its keywords without touching the loop body. The
-# logger pattern stays line-anchored because a bare `logger.` can appear
-# mid-expression; `tqdm(`/`sys.exit(` cannot.
-do_not_mutate_patterns = [
-    "^\\s*logger\\.[a-z_]+\\(",
-    "\\btqdm\\(",
-    "\\bsys\\.exit\\(",
-    # Progress-bar captions. `\btqdm(` covers the single-line bars, but the
-    # shared fan-out takes its caption as one argument of a multi-line
-    # `run_concurrent` / `run_s3_transfers` call, which starts on a line of
-    # its own. Patterns are re.search per line and skip every expression
-    # starting on the matched line, so naming the argument reaches exactly
-    # the caption and nothing else. Every `desc=`/`unit=` in the package is
-    # a bar caption; grep before adding a third meaning.
-    "^\\s*desc=",
-    "^\\s*unit=",
-    # Same family: the progress bar's own advance call.
-    "^\\s*bar\\.update\\(",
-    # Argparse display text: option names, actions, types and defaults stay mutated.
-    "^\\s*help=",
-    "^\\s*metavar=",
-]
-# mutate_only_covered_lines stays off: its coverage pre-pass leaves a
-# half-imported numpy in sys.modules and the following stats run dies.
 
 [tool.vulture]
 min_confidence = 80
