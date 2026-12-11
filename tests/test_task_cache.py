@@ -16,7 +16,6 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError, ProfileNotFound
 
 import cveta2
-import cveta2.task_cache
 from cveta2.adapters.execution.retry import RetryPolicy, configure_retries
 from cveta2.adapters.s3.folder_task_cache import FolderCacheFactory
 from cveta2.adapters.s3.task_cache import (
@@ -1764,7 +1763,7 @@ class TestSharedCacheFolders:
         assert self._entries(a, fake)
         assert self._entries(b, fake)
 
-        cveta2.task_cache.invalidate_local_entry(fake.project.id, fake.tasks[0].id, fake.project.name)
+        invalidate_local_entry(fake.project.id, fake.tasks[0].id, fake.project.name)
 
         assert self._entries(a, fake) == []
         assert self._entries(b, fake) == []
@@ -1832,7 +1831,7 @@ class TestSharedCacheFolders:
         b.rename(tmp_path / "unmounted")
         capture_logs.clear()
 
-        cveta2.task_cache.invalidate_local_entry(fake.project.id, fake.tasks[0].id, fake.project.name)
+        invalidate_local_entry(fake.project.id, fake.tasks[0].id, fake.project.name)
 
         assert self._entries(a, fake) == []
         warnings = [m for m in capture_logs if str(b) in m]
@@ -1861,7 +1860,7 @@ class TestSharedCacheFolders:
 
         monkeypatch.setattr("cveta2.composition.workflows.open_cache_folders", unusable_global_file)
 
-        cveta2.task_cache.invalidate_local_entry(fake.project.id, fake.tasks[0].id, fake.project.name)
+        invalidate_local_entry(fake.project.id, fake.tasks[0].id, fake.project.name)
 
         assert len([m for m in capture_logs if "Кэш задачи" in m]) == 1
         assert (output_tree(a), output_tree(b)) == before

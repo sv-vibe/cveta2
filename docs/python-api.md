@@ -125,8 +125,8 @@ with cveta2.CvatClient(cfg) as client:
 | `upload` | Изображения ищутся в `image_dirs`, затем в общих каталогах кэша. См. [upload.md](commands/upload.md). |
 | `upload`, `task_set_status`, `task_delete`, `task_drop_label`, `task_mark_deleted` | До первого изменения в CVAT проверяют общие каталоги кэша. Если ни один нельзя прочитать, функция выбрасывает `Cveta2Error` с текстом `No shared cache folder in cache_folders can be read; check that the disks are mounted: cveta2 doctor`. |
 | `fetch`, `ManagedDataset.init`, `ManagedDataset.update`, `ManagedDataset.update_from` | По умолчанию (`skip_validation=True`) [принимают готовую разметку](commands/fetch.md#принятие-готовой-разметки), то есть меняют job в CVAT. Ту же проверку общих каталогов кэша они делают до первого изменения и только когда нашлась задача, готовую разметку которой нужно принять. С `skip_validation=False` они CVAT не меняют. |
-| `cveta2.config.resolve_images_cache_dir(project_name, config_path=None, project_id=None, *, organization=None)` | Возвращает каталог проекта в первом общем каталоге кэша, даже если его ещё нет на диске. С общими каталогами кэша нужен `project_id`, без него функция выбрасывает `Cveta2Error`. `organization=None` — организация общего файла, `organization=""` — личное пространство. Без общих каталогов кэша возвращает `None`. |
-| `cveta2.config.resolve_images_cache_dirs(...)` | Те же аргументы. Возвращает `list[Path]`: каталог проекта в каждом общем каталоге кэша, который сейчас доступен для чтения, в порядке списка. Без общих каталогов кэша возвращает пустой список. |
+| `cveta2.adapters.config.settings.resolve_images_cache_dir(project_name, config_path=None, project_id=None, *, organization=None)` | Возвращает каталог проекта в первом общем каталоге кэша, даже если его ещё нет на диске. С общими каталогами кэша нужен `project_id`, без него функция выбрасывает `Cveta2Error`. `organization=None` — организация общего файла, `organization=""` — личное пространство. Без общих каталогов кэша возвращает `None`. |
+| `cveta2.adapters.config.settings.resolve_images_cache_dirs(...)` | Те же аргументы. Возвращает `list[Path]`: каталог проекта в каждом общем каталоге кэша, который сейчас доступен для чтения, в порядке списка. Без общих каталогов кэша возвращает пустой список. |
 
 `s3_sync` возвращает `DownloadStats` с полями `downloaded`, `cached`, `copied`, `failed` и `total`. `copied` — файлы, которые уже были в одном общем каталоге кэша и скопированы в остальные без обращения к S3.
 
@@ -625,3 +625,32 @@ error pending_split 1 Assign a train, val or test split before publication.
 ```
 
 Метки `dataset.csv` локальная проверка сверяет с `classes.yaml`: нарушения приходят в `findings` с кодами `forbidden_class`, `ambiguous_class`, `unknown_class` и `missing_class`.
+
+## Переход со старых путей импорта
+
+Публичный Python API доступен через `import cveta2` и `cveta2.api`. Для вспомогательных функций замените прежний путь модуля в операторе `from … import …` по таблице. Имена функций и классов сохранены.
+
+| Прежний модуль | Имена | Новый модуль |
+|---|---|---|
+| `cveta2.client` | `CvatClient`, `FetchContext`, `TaskWriteSession` | `cveta2.composition.client` |
+| `cveta2.config` | `CONFIG_DIR`, `CONFIG_PATH`, `CacheConfig`, `CvatConfig`, `IgnoreConfig`, `NetworkConfig`, `SectionConfig`, `SyncRootsConfig`, `UploadConfig`, `cache_dir_for_project`, `get_config_path`, `get_projects_cache_path`, `is_cache_disabled`, `is_interactive_disabled`, `require_interactive`, `resolve_images_cache_dir`, `resolve_images_cache_dirs`, `should_raise_on_fetch_failure` | `cveta2.adapters.config.settings` |
+| `cveta2.config` | `CacheProjectSettings`, `IgnoredTask` | `cveta2.application.settings` |
+| `cveta2.dataset_partition` | `PartitionResult`, `completed_task_ids`, `partition_annotations_df` | `cveta2.domain.partition` |
+| `cveta2.exceptions` | `ClearmlPublishError`, `CvatApiError`, `CvatRequestDiagnostics`, `Cveta2Error`, `InteractiveModeRequiredError`, `LabelsMismatchError`, `MissingCredentialsError`, `MissingHostError`, `ProjectNotFoundError`, `TaskDataNotUploadedError`, `TaskNotFoundError` | `cveta2.domain.errors` |
+| `cveta2.fs_utils` | `DIR_MODE`, `FILE_MODE`, `default_cache_base`, `ensure_shared_dir`, `replace_shared_bytes`, `write_shared_bytes` | `cveta2.adapters.files.shared` |
+| `cveta2.image_downloader` | `parse_cloud_storage` | `cveta2.adapters.cvat.storage` |
+| `cveta2.image_downloader` | `ImageDownloader`, `S3Syncer` | `cveta2.adapters.s3.download` |
+| `cveta2.image_downloader` | `CloudStorageInfo`, `DownloadStats` | `cveta2.domain.storage` |
+| `cveta2.image_uploader` | `resolve_images` | `cveta2.adapters.files.image_search` |
+| `cveta2.image_uploader` | `S3Uploader`, `build_server_file_mapping` | `cveta2.adapters.s3.upload` |
+| `cveta2.image_uploader` | `UploadStats` | `cveta2.domain.storage` |
+| `cveta2.models` | `COMPLETED_JOB_STAGE`, `COMPLETED_JOB_STATE`, `CSV_COLUMNS`, `JOB_STAGES`, `JOB_STATES`, `AnnotationRecord`, `BBoxAnnotation`, `DeletedImage`, `ImageWithoutAnnotations`, `JobStage`, `JobState`, `LabelAttributeInfo`, `LabelInfo`, `OrganizationInfo`, `ProjectAnnotations`, `ProjectInfo`, `Split`, `TaskAnnotations`, `TaskInfo` | `cveta2.domain.models` |
+| `cveta2.projects_cache` | `PERSONAL_WORKSPACE_SLUG`, `PERSONAL_WORKSPACE_TITLE`, `OrgProjects`, `load_orgs_cache`, `load_projects_cache`, `save_orgs_cache`, `update_org_projects` | `cveta2.adapters.config.projects_cache` |
+| `cveta2.s3_types` | `S3Client`, `Transfer` | `cveta2.adapters.s3.types` |
+| `cveta2.s3_utils` | `S3_TRANSFER_ERRORS`, `list_s3_objects`, `make_s3_client`, `run_s3_transfers`, `s3_get_bytes`, `s3_object_exists`, `s3_retry`, `set_default_data_timeout` | `cveta2.adapters.s3.utils` |
+| `cveta2.s3_utils` | `build_s3_key`, `names_with_basename_fallback`, `parse_sync_root`, `pick_latest_duplicate`, `strip_key_prefix` | `cveta2.domain.paths` |
+| `cveta2.task_cache` | `CachedAnnotationsEntry`, `S3CacheBackend`, `TaskAnnotationCache`, `get_task_cache_dir` | `cveta2.adapters.s3.task_cache` |
+| `cveta2.task_cache` | `invalidate_local_entry` | `cveta2.composition.workflows` |
+| `cveta2.task_cache` | `CACHE_SCHEMA_VERSION` | `cveta2.domain.cache` |
+| `cveta2.upload_manifest` | `delete_manifest`, `get_upload_manifest_dir`, `list_manifests`, `load_manifest`, `new_manifest`, `save_manifest` | `cveta2.adapters.files.manifests` |
+| `cveta2.upload_manifest` | `MANIFEST_SCHEMA_VERSION`, `UploadManifest`, `compute_fingerprint`, `compute_mapping_identity`, `normalize_upload_host`, `validate_upload_boxes` | `cveta2.domain.upload` |

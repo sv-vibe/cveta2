@@ -254,7 +254,7 @@ type = "layers"
 containers = ["cveta2"]
 exhaustive = true
 layers = [
-    "__main__ | api | cli | client | config | dataset_partition | exceptions | fs_utils | image_downloader | image_uploader | models | projects_cache | s3_types | s3_utils | task_cache | upload_manifest",
+    "__main__ | api | cli",
     "interfaces",
     "composition",
     "adapters",
