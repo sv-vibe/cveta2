@@ -1,12 +1,14 @@
 """Namespace ownership and teardown behavior without a Kubernetes cluster."""
 
 import json
+import os
 from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import Mock
 
 import pytest
 
+from tests.integration import conftest as live_fixtures
 from tests.integration import lifecycle
 
 
@@ -26,3 +28,33 @@ def test_teardown_only_requests_the_owned_namespace_generation(tmp_path: Path, m
     call = kubectl.call_args
     assert "/api/v1/namespaces/" + namespace in call.args
     assert json.loads(call.kwargs["stdin"])["preconditions"] == {"uid": "uid-1", "resourceVersion": "23"}
+
+
+@pytest.mark.parametrize("kept", [False, True])
+def test_failed_live_test_releases_its_own_stand_or_forwards(monkeypatch: pytest.MonkeyPatch, *, kept: bool) -> None:
+    namespace = "cveta2-it-20261211-abcd"
+    if kept:
+        monkeypatch.setenv("CVETA2_TEST_NAMESPACE", namespace)
+    else:
+        monkeypatch.delenv("CVETA2_TEST_NAMESPACE", raising=False)
+    monkeypatch.delenv("INTEGRATION_KEEP_DATA", raising=False)
+    run = Mock(spec=lifecycle.Session, namespace=namespace, exported={})
+    run.stop.return_value = 0
+    prepare = Mock(return_value=run)
+    connect = Mock(return_value=run)
+    monkeypatch.setattr(lifecycle, "prepare", prepare)
+    monkeypatch.setattr(lifecycle, "connect_kept_session", connect)
+    monkeypatch.setattr(live_fixtures, "_notify", Mock())
+    fixture = live_fixtures._live_session(Mock(), dict(os.environ))
+    assert next(fixture) is run
+    with pytest.raises(RuntimeError, match="test failure"):
+        fixture.throw(RuntimeError("test failure"))
+    if kept:
+        prepare.assert_not_called()
+        connect.assert_called_once_with(live_fixtures.REPO_ROOT, namespace)
+        run.stop_forwards.assert_called_once_with()
+        run.stop.assert_not_called()
+    else:
+        prepare.assert_called_once()
+        connect.assert_not_called()
+        run.stop.assert_called_once_with()
