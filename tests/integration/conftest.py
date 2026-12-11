@@ -25,7 +25,7 @@ from cveta2.adapters.config.settings import CvatConfig
 from tests.integration import lifecycle
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
 
     from cvat_sdk import Client as CvatSdkClient
 
@@ -76,7 +76,7 @@ def live_run(request: pytest.FixtureRequest) -> Iterator[lifecycle.Session]:
         yield from _live_session(request, saved)
 
 
-def _live_session(request: pytest.FixtureRequest, saved: dict[str, str]) -> Iterator[lifecycle.Session]:
+def _live_session(request: pytest.FixtureRequest, saved: dict[str, str]) -> Generator[lifecycle.Session, None, None]:
     # Session credentials and endpoints must never be mixed with the caller's SDK environment.
     for name in tuple(os.environ):
         if name.startswith(("CVAT_", "AWS_", "CLEARML_", "MINIO_")) or name == "CLASS_API_URL":
