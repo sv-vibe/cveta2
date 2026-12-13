@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 from loguru import logger
 
-from cveta2.domain.models import COMPLETED_JOB_STAGE, COMPLETED_JOB_STATE
+from cveta2.domain.completion import completed_rows
 
 if TYPE_CHECKING:
     from cveta2.domain.models import DeletedImage
@@ -30,16 +30,6 @@ class PartitionResult:
     deleted_images: "list[DeletedImage]" = field(default_factory=list)
     pending_deletions: "list[DeletedImage]" = field(default_factory=list)
     reopened_deletions: "list[DeletedImage]" = field(default_factory=list)
-
-
-def _rows_are_finished(frame: "pd.DataFrame") -> "pd.Series[bool]":
-    """Use explicit task completion, falling back to legacy per-job columns."""
-    finished = (frame["job_stage"] == COMPLETED_JOB_STAGE) & (frame["job_state"] == COMPLETED_JOB_STATE)
-    if "task_completed" in frame:
-        finished = finished.where(frame["task_completed"].isna(), frame["task_completed"].eq(other=True))
-    # Nullable pandas columns propagate unknown comparisons as pd.NA. An
-    # unknown legacy position is unfinished evidence, not an ignorable row.
-    return finished.fillna(value=False)
 
 
 def usable_task_ids(values: "pd.Series") -> "pd.Series":
@@ -94,7 +84,7 @@ def completed_task_ids(
     finished: set[int] = set()
     unfinished: set[int] = set()
     for frame in frames:
-        is_finished = _rows_are_finished(frame)
+        is_finished = completed_rows(frame)
         task_ids = usable_task_ids(frame["task_id"])
         finished |= {int(t) for t in task_ids[is_finished].dropna()}
         unfinished |= {int(t) for t in task_ids[~is_finished].dropna()}

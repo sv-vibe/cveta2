@@ -52,7 +52,6 @@ def shared(path: Path, host: str = "https://cvat.example") -> Path:
             "projects": {
                 "main": {
                     "id": 7,
-                    "name": "Main project",
                     "sync_root": "s3://bucket/images",
                     "ignored_prefix": "images/",
                     "task_cache_s3": "s3://bucket/cache",

@@ -3,11 +3,11 @@
 from dataclasses import dataclass
 from decimal import Decimal
 
-import numpy as np
 import pandas as pd
 
 from cveta2.domain.bundle.models import FetchTables, TaskManifest, UploadError
-from cveta2.domain.verification.cells import explicitly_true, integer, is_missing, number
+from cveta2.domain.completion import completed_cell
+from cveta2.domain.verification.cells import explicitly_true, integer, number
 
 
 @dataclass(frozen=True)
@@ -26,16 +26,6 @@ def _task_id(value: object) -> int | None:
         return None
     # Decimal preserves lexical integers beyond binary floating-point precision.
     return int(Decimal(str(value)))
-
-
-def _finished(explicit: object, stage: object, state: object) -> bool:
-    if is_missing(explicit):
-        return isinstance(stage, str) and stage == "acceptance" and isinstance(state, str) and state == "completed"
-    if isinstance(explicit, (bool, np.bool_)):
-        return bool(explicit)
-    if isinstance(explicit, str):
-        return explicit.casefold() == "true"
-    return False
 
 
 def _evidence(frame: pd.DataFrame, source: str, *, deleted: bool = False) -> list[_Evidence]:
@@ -61,7 +51,7 @@ def _evidence(frame: pd.DataFrame, source: str, *, deleted: bool = False) -> lis
             _Evidence(
                 task_id,
                 image,
-                _finished(
+                completed_cell(
                     row.get("task_completed"),
                     row.get("job_stage"),
                     row.get("job_state"),

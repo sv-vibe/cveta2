@@ -163,7 +163,6 @@ def test_fetch_uses_supplied_cache_and_files_without_creating_output() -> None:
     client.detect_project_cloud_storage.return_value = None
     client.fetch_task_through.return_value = (annotations, True)
     cache = Mock(spec=TaskCache)
-    cache.remove_legacy_entries.return_value = 0
     files = Mock(spec=WorkflowFiles)
     output = Path("unmaterialized-workflow-output")
     files.prepare_tasks.return_value = output / ".tasks"

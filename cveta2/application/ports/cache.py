@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from cveta2.application.ports.cache_folders import CacheFolders
 from cveta2.application.ports.dtos import RawAnnotations, RawDataMeta, RawIssue, RawJob
@@ -69,9 +69,8 @@ class TaskCache(Protocol):
         """Remove local entries for tasks absent from the current project."""
         ...
 
-    def remove_legacy_entries(self) -> int:
-        """Delete local entries of the old per-task format; return how many."""
-        ...
+
+type CacheMode = Literal["normal", "local_only", "fetch"]
 
 
 class CacheFactory(Protocol):
@@ -83,11 +82,12 @@ class CacheFactory(Protocol):
         cs_info: CloudStorageInfo | None,
         settings: CacheProjectSettings,
         *,
-        local_only: bool = False,
+        mode: CacheMode = "normal",
         folders: CacheFolders | None = None,
     ) -> TaskCache:
         """Build a project cache, optionally restricting it to local files.
 
+        The fetch mode prepares the cache for annotation reads after promotion.
         *folders* are the shared cache folders of the command; with them
         the entries live in every folder and not in the personal directory.
         """
