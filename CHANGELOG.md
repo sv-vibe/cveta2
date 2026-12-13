@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.35.0 (2026-12-13)
+
+### Refactoring
+
+- Scope cache migration to private fetch and retire project names
+  ([#288](https://github.com/sv-vibe/cveta2/pull/288),
+  [`7365f5b`](https://github.com/sv-vibe/cveta2/commit/7365f5b7538ab050a5c33d6a0bb371eeef05cccf))
+
+
 ## v0.34.0 (2026-12-11)
 
 ### Bug Fixes
