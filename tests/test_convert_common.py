@@ -30,7 +30,7 @@ from cveta2.adapters.files.dataset import read_text_utf8, write_text_utf8
 from cveta2.adapters.files.materialization import _link_or_copy
 from cveta2.application.use_cases.convert.common import _SizeCache
 from cveta2.composition.conversion import (
-    _conversion_sources,
+    _sources,
     convert_from_yolo,
     convert_to_coco,
     convert_to_yolo,
@@ -367,12 +367,12 @@ class TestSharedCacheFolderSearch:
     def test_convert_uses_image_path_when_no_folder_is_available(
         self, tmp_path: Path, isolated_config_path: Path, export: Callable[..., Path], placed: str
     ) -> None:
-        _two_folders(tmp_path, isolated_config_path)
+        a, b = _two_folders(tmp_path, isolated_config_path)
         elsewhere = _image(tmp_path / "elsewhere" / "1.jpg", b"from image_path")
         csv = write_convert_csv(tmp_path, [csv_row("1.jpg", split="train", image_path=str(elsewhere))])
         export(csv, tmp_path / "out", link_mode="copy")
         assert (tmp_path / "out" / placed).read_bytes() == b"from image_path"
-        assert _conversion_sources(None) == ([], [], True)
+        assert _sources(None) == ([], [], True, [a, b])
 
     @pytest.mark.parametrize("first_row", ["relative", "missing"])
     def test_convert_skips_a_relative_or_missing_image_path_and_takes_the_first_existing_one(
@@ -446,7 +446,7 @@ class TestSharedCacheFolderSearch:
         csv = write_convert_csv(tmp_path, [csv_row("1.jpg", split="train")])
         convert_to_yolo(csv, tmp_path / "out", image_dirs=[d])
         assert len([m for m in capture_logs if "только в --image-dir" in m]) == 1
-        assert _conversion_sources([d]) == ([d], [], False)
+        assert _sources([d]) == ([d], [], False, [])
 
     @pytest.mark.parametrize(
         ("layout", "error"),
@@ -456,7 +456,7 @@ class TestSharedCacheFolderSearch:
             pytest.param(CURRENT_LAYOUTS["global-as-personal"], GlobalConfigAsPersonalError, id="global-as-personal"),
         ],
     )
-    def test_conversion_sources_raises_for_an_old_personal_layout(
+    def test_sources_raises_for_an_old_personal_layout(
         self,
         tmp_path: Path,
         isolated_config_path: Path,
@@ -469,7 +469,7 @@ class TestSharedCacheFolderSearch:
         d = tmp_path / "d"
         _image(d / "1.jpg", b"from --image-dir")
         with pytest.raises(error):
-            _conversion_sources([d])
+            _sources([d])
         csv = write_convert_csv(tmp_path, [csv_row("1.jpg", split="train")])
         with pytest.raises(error):
             convert_to_yolo(csv, tmp_path / "out", image_dirs=[d])
@@ -752,7 +752,7 @@ class TestSharedCacheFolderSearch:
         a.mkdir()
         b.mkdir()
         _image(tmp_path / "outside" / "1.jpg", b"outside the folders")
-        assert _conversion_sources(None) == ([], [a / "images", b / "images"], True)
+        assert _sources(None) == ([], [a / "images", b / "images"], True, [a, b])
         csv = write_convert_csv(tmp_path, [csv_row("1.jpg", split="train")])
         with pytest.raises(Cveta2Error, match="не найдено 1 изображений"):
             convert_to_yolo(csv, tmp_path / "out")

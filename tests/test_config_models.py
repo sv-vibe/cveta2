@@ -22,7 +22,6 @@ _PUBLICATION: dict[str, Any] = {
 }
 _RETAIL: dict[str, Any] = {
     "id": 123,
-    "name": "Retail shelves",
     "sync_root": "s3://my-bucket/images",
     "publication": _PUBLICATION,
 }
