@@ -1,7 +1,6 @@
 """Versioned neutral contracts for shared configuration."""
 
 import re
-import warnings
 from pathlib import PurePath
 from typing import Literal, Self
 from urllib.parse import SplitResult, urlsplit
@@ -184,17 +183,6 @@ class ProjectDefinition(StrictModel):
     publication: PublicationSettings | None = Field(default=None, exclude_if=lambda value: value is None)
 
     s3_root = field_validator("sync_root", "task_cache_s3")(staticmethod(validate_sync_root))
-
-    @model_validator(mode="before")
-    @classmethod
-    def discard_legacy_name(cls, value: object) -> object:
-        """Accept older global files and omit their cached name from future writes."""
-        if isinstance(value, dict) and "name" in value:
-            warnings.warn(
-                "projects.<key>.name is obsolete. The CVAT project ID selects its policy.", UserWarning, stacklevel=2
-            )
-            return {key: item for key, item in value.items() if key != "name"}
-        return value
 
     @field_validator("ignore")
     @classmethod

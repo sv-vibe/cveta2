@@ -160,7 +160,7 @@ upload: {images_per_job: 50}
 """
 
 CURRENT_LAYOUTS: dict[str, Layout] = {
-    # The global file's `projects.main.name` draws today's warning.
+    # The global file's retired project name requires removal before use.
     "v0.16-attached": Layout(_ATTACHED_V016, TEAM.replace("    id: 12\n", "    id: 12\n    name: Main\n")),
     "v0.17-attached": Layout(_ATTACHED_V016, TEAM),
     "standalone-connection-only": Layout(_STANDALONE),

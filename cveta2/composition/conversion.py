@@ -68,12 +68,6 @@ def _sources(image_dir_args: Sequence[str | Path] | None) -> _Sources:
     )
 
 
-def _conversion_sources(image_dir_args: Sequence[str | Path] | None) -> tuple[list[Path], list[Path], bool]:
-    """Return the search directories, the folders' ``images/`` subtrees and whether folders are configured."""
-    sources = _sources(image_dir_args)
-    return sources.search_dirs, sources.images_roots, sources.use_image_paths
-
-
 def convert_to_yolo(
     dataset: str | Path,
     output_dir: str | Path,
