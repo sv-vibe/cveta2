@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from cveta2.adapters.config.project import (
     SharedConfigConflictError,
@@ -54,7 +55,7 @@ def team(
     other_project: dict[str, object] | None = None,
 ) -> Path:
     """Write a global file with one ``retail`` project, published only when *publication* is given."""
-    retail: dict[str, object] = {"id": 123, "name": "Retail shelves", "sync_root": "s3://my-bucket/images"}
+    retail: dict[str, object] = {"id": 123, "sync_root": "s3://my-bucket/images"}
     if publication is not None:
         retail["publication"] = publication
     projects = {"retail": retail}
@@ -240,16 +241,12 @@ def test_find_project_key_by_key_name_or_id(tmp_path: Path) -> None:
     assert find_project_key(config, "999") is None
 
 
-def test_find_project_key_ignores_duplicate_legacy_names() -> None:
-    config = ProjectConfig.model_validate(
-        {
-            "cvat": {"host": _HOST, "organization": _ORGANIZATION},
-            "projects": {"a": {"id": 1, "name": "Shelves"}, "b": {"id": 2, "name": "Shelves"}},
-        }
-    )
-
-    assert find_project_key(config, "Shelves") is None
-    assert config.key_for_id(2) == "b"
+def test_retired_project_name_is_rejected_but_ignored_task_names_remain_valid() -> None:
+    with pytest.raises(ValidationError) as caught:
+        ProjectDefinition.model_validate({"id": 1, "name": "Shelves"})
+    assert caught.value.errors()[0]["loc"] == ("name",)
+    project = ProjectDefinition.model_validate({"id": 1, "ignore": [{"id": 2, "name": "task"}]})
+    assert project.ignore[0]["name"] == "task"
 
 
 def test_read_global_file_never_reads_the_personal_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

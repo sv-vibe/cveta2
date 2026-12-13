@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING, Any, Literal, override
 import pytest
 
 from cveta2.adapters.files.cache_folders import SharedCacheFolders, read_file_below
-from cveta2.adapters.s3.folder_task_cache import FolderTaskCache
+from cveta2.adapters.s3.folder_task_cache import FolderCacheFactory, FolderTaskCache
 from cveta2.adapters.s3.task_cache import S3CacheBackend
 from cveta2.application.ports.cache import TaskMeta
 from cveta2.application.ports.dtos import RawDataMeta, RawFrame
+from cveta2.application.settings import CacheProjectSettings
 from cveta2.domain.cache import CACHE_SCHEMA_VERSION
 from tests.fixtures.fake_s3 import FakeS3Client
 from tests.helpers import make_task, output_tree
@@ -231,11 +232,12 @@ def test_prune_and_legacy_cleanup_touch_no_shared_folder(tmp_path: Path) -> None
     for root in (a, b):
         _seed(entry(root, task.id), _entry_bytes(task))
         _seed(entry(root, task.id).parent.with_suffix(".json"), b"{}")
-    cache = _cache(a, b)
     before = (output_tree(a), output_tree(b))
+    cache = FolderCacheFactory().create(
+        PROJECT_ID, None, CacheProjectSettings(), mode="fetch", folders=SharedCacheFolders([a, b])
+    )
 
     assert cache.prune(set()) == 0
-    assert cache.remove_legacy_entries() == 0
     assert (output_tree(a), output_tree(b)) == before
 
 

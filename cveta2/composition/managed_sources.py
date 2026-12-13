@@ -157,7 +157,9 @@ class ManagedSources:
         # A disabled cache still has entries from earlier runs in the folders, and no S3 mirror to ask CVAT for.
         disabled = is_cache_disabled()
         storage = None if disabled else client.detect_project_cloud_storage(project_id)
-        return FolderCacheFactory().create(project_id, storage, settings, local_only=disabled, folders=folders)
+        return FolderCacheFactory().create(
+            project_id, storage, settings, mode="local_only" if disabled else "normal", folders=folders
+        )
 
     def _project(self, client: CvatClient, source: CvatProjectSource) -> ObservedProject:
         project_id = source.project_id

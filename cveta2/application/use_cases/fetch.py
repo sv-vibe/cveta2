@@ -9,6 +9,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Literal
 
 import pandas as pd
 from loguru import logger
@@ -133,10 +134,10 @@ def _promote_completed_annotations(
             # No task changes while no shared cache folder can be read; this holds with the cache disabled too.
             deps.cache_folders.require(write=False)
         settings = deps.cache_settings
-        cache = _build_task_cache(client, target.project_id, options, settings, deps=deps)
+        cache = _build_task_cache(client, target.project_id, options, deps=deps, mode="normal")
         if cache is None:
             # Disabled caching still leaves old local entries from earlier runs.
-            cache = deps.caches.create(target.project_id, None, settings, local_only=True, folders=deps.cache_folders)
+            cache = deps.caches.create(target.project_id, None, settings, mode="local_only", folders=deps.cache_folders)
         return cache
 
     promote_completed_annotations(
@@ -197,16 +198,12 @@ def _fetch_core(  # noqa: PLR0913
 
     started = deps.clock()
     cache_settings = deps.cache_settings
-    cache = _build_task_cache(client, project_id, options, cache_settings, deps=deps)
+    cache = _build_task_cache(client, project_id, options, deps=deps, mode="fetch")
     _require_cache_folders(
         deps,
         needed=(cache is not None and deps.cache_folders is not None) or options.images_to_cache_folders,
         images_to_folders=options.images_to_cache_folders,
     )
-    if cache is not None:
-        legacy = cache.remove_legacy_entries()
-        if legacy:
-            logger.info(f"Кэш аннотаций: удалено записей старого формата: {legacy}")
     source = None if cache is None else CachedAnnotations(cache, read=not options.force)
     logger.info(f"Подготовка кэша аннотаций: прошло {deps.clock() - started:.1f} с")
 
@@ -268,9 +265,9 @@ def _build_task_cache(
     client: CvatClient,
     project_id: int,
     options: FetchOptions,
-    cache_settings: CacheProjectSettings,
     *,
     deps: FetchDependencies,
+    mode: Literal["normal", "fetch"],
 ) -> TaskCache | None:
     """Build the task-annotation cache for a fetch run.
 
@@ -284,7 +281,11 @@ def _build_task_cache(
     if not options.use_cache or not deps.cache_enabled:
         return None
     return deps.caches.create(
-        project_id, client.detect_project_cloud_storage(project_id), cache_settings, folders=deps.cache_folders
+        project_id,
+        client.detect_project_cloud_storage(project_id),
+        deps.cache_settings,
+        mode=mode,
+        folders=deps.cache_folders,
     )
 
 
