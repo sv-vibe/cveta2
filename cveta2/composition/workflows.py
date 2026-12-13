@@ -164,13 +164,15 @@ def invalidate_local_entry(  # noqa: PLR0913 - the public call plus the command'
         return
     factory = FolderCacheFactory()
     try:
-        cache = factory.create(project_id, cs_info, settings, local_only=is_cache_disabled(), folders=folders)
+        cache = factory.create(
+            project_id, cs_info, settings, mode="local_only" if is_cache_disabled() else "normal", folders=folders
+        )
     except Cveta2Error as error:
         if folders is None:
             logger.warning(f"S3-кэш задачи {task_id} не очищен: {error} — очищен только локальный кэш.")
         else:
             logger.warning(f"S3-кэш задачи {task_id} не очищен: {error} — очищены только общие каталоги кэша.")
-        cache = factory.create(project_id, None, settings, local_only=True, folders=folders)
+        cache = factory.create(project_id, None, settings, mode="local_only", folders=folders)
     cache.invalidate(task_id)
 
 

@@ -45,7 +45,7 @@ from cveta2.adapters.s3.task_cache import (
     _cached_jobs,
     _parse_entry,
 )
-from cveta2.application.ports.cache import AnnotationScope, TaskCache, TaskMeta
+from cveta2.application.ports.cache import AnnotationScope, CacheMode, TaskCache, TaskMeta
 from cveta2.application.ports.cache_folders import CacheFolders
 from cveta2.application.ports.dtos import RawAnnotations, RawJob
 from cveta2.application.settings import CacheProjectSettings
@@ -222,10 +222,6 @@ class FolderTaskCache:
     def prune(self, live_task_ids: set[int]) -> int:
         """Leave every shared folder as it is: another user's run may still need the entries."""
         del live_task_ids
-        return 0
-
-    def remove_legacy_entries(self) -> int:
-        """Leave every shared folder as it is: the old per-task format never lived in one."""
         return 0
 
     def _task_dir(self, root: Path, task_id: int) -> Path:
@@ -471,16 +467,23 @@ class FolderCacheFactory:
         cs_info: CloudStorageInfo | None,
         settings: CacheProjectSettings,
         *,
-        local_only: bool = False,
+        mode: CacheMode = "normal",
         folders: CacheFolders | None = None,
     ) -> TaskCache:
         """Build a project cache, optionally without its S3 mirror.
 
-        With *folders* the entries live in every shared cache folder; without
+        Only fetch mode prepares the private directory. Promotion and
+        invalidation must stay task-scoped. With *folders* the entries live in every shared cache folder; without
         them this is the single directory under the user's cache base.
         """
+        local_only = mode == "local_only"
         if folders is None:
-            return AnnotationCacheFactory().create(project_id, cs_info, settings, local_only=local_only)
+            cache = AnnotationCacheFactory().create(project_id, cs_info, settings, local_only=local_only)
+            if mode == "fetch":
+                removed = cache.remove_legacy_entries()
+                if removed:
+                    logger.info(f"Кэш аннотаций: удалено записей старого формата: {removed}")
+            return cache
         return FolderTaskCache(
             folders,
             project_id,

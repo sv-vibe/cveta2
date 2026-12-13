@@ -309,6 +309,18 @@ class TestLocalCache:
         assert sorted(path.name for path in tmp_path.iterdir()) == ["task_1", "task_x.json"]
         assert cache.remove_legacy_entries() == 0
 
+    def test_only_fetch_prepares_private_legacy_entries(self, tmp_path: Path) -> None:
+        legacy = tmp_path / "task_42.json"
+        legacy.write_text("{}", encoding="utf-8")
+        with patch("cveta2.adapters.s3.task_cache.get_task_cache_dir", return_value=tmp_path):
+            FolderCacheFactory().create(5, None, CacheProjectSettings(), mode="local_only")
+            assert legacy.exists()
+            factory = FolderCacheFactory()
+            factory.create(5, None, CacheProjectSettings(), mode="fetch")
+            assert not legacy.exists()
+            factory.create(5, None, CacheProjectSettings(), mode="fetch")
+            assert not legacy.exists()
+
     def test_atomic_write_leaves_no_tmp_files(self, tmp_path: Path) -> None:
         cache_dir = tmp_path / "cache"
         cache = TaskAnnotationCache(cache_dir)
@@ -1402,7 +1414,7 @@ class TestInvalidationFollowsTheSelectedConfig:
         )
         folders = open_cache_folders(config_path)
         assert folders is not None
-        cache = FolderCacheFactory().create(5, None, CacheProjectSettings(), local_only=True, folders=folders)
+        cache = FolderCacheFactory().create(5, None, CacheProjectSettings(), mode="local_only", folders=folders)
         cache.put(make_task(updated=_UPDATED), _scope(), _shapes())
         task_dir = folder / "task_annotations" / f"v{CACHE_SCHEMA_VERSION}" / "project_5" / "task_1"
         assert list(task_dir.glob("*.json"))
