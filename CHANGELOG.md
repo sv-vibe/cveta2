@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v0.35.1 (2026-12-17)
+
+### Bug Fixes
+
+- **deps**: Require the published Pandera dataset contract
+  ([`5be31b1`](https://github.com/sv-vibe/cveta2/commit/5be31b1d0499fba8ef46522bf1fe6055e02cbae5))
+
+### Refactoring
+
+- Use shared dataset contracts across cveta2 workflows
+  ([`835082d`](https://github.com/sv-vibe/cveta2/commit/835082d357e477717da89e5d43b8900f3e01bb1d))
+
+
 ## v0.35.0 (2026-12-13)
 
 ### Refactoring
