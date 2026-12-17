@@ -3,12 +3,12 @@
 from collections.abc import Sequence
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
 
+from detection_dataset_contract import inventory
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 
 from cveta2.domain.bundle.models import ImageRoots
-from cveta2.domain.configuration.models import ClearMLDestination, PublicationSettings, has_url_userinfo
+from cveta2.domain.configuration.models import ClearMLDestination, PublicationSettings
 from cveta2.domain.errors import Cveta2Error
 
 
@@ -23,7 +23,9 @@ class ManagedRecord(BaseModel):
 
 
 type SchemaVersion = Annotated[int, Field(ge=1, le=1)]
-DEFINITION_VERSION = 2
+
+
+DEFINITION_VERSION = inventory.DEFINITION_VERSION
 
 
 def _current_layout(value: object) -> object:
@@ -61,16 +63,7 @@ class S3CsvSource(ManagedRecord):
     @staticmethod
     def exact_object(value: str) -> str:
         """Reject prefixes, credentials and signed or ambiguous object references."""
-        parts = urlsplit(value)
-        if (
-            not value.startswith("s3://")
-            or not parts.hostname
-            or parts.netloc != parts.hostname
-            or not parts.path
-            or parts.path.endswith("/")
-            or any(char in value for char in "?#")
-            or has_url_userinfo(value)
-        ):
+        if not inventory.exact_object_uri(value):
             raise ValueError("Expected an exact s3://bucket/key object URI without credentials, query or fragment")
         return value
 

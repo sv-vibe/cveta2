@@ -15,9 +15,7 @@ import yaml
 
 from cveta2.adapters.files.managed import (
     payload_paths,
-    read_classes,
     read_managed,
-    read_snapshot,
     verify_version,
 )
 from cveta2.adapters.files.managed_archives import read_managed_csv, read_payload_bytes
@@ -78,11 +76,9 @@ def _stage_payload(directory: Path, preview: Path, attempt: PublicationAttempt, 
                 target = preview / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(read_payload_bytes(directory, name))
-        if (read_snapshot(preview), read_classes(preview)) != (attempt.draft.snapshot, attempt.draft.classes):
-            return ("The fetch snapshot or classes.yaml changed during preview. Run the verification again.",)
     except ManagedDatasetError as error:
         return (str(error),)
-    result = verify_version(preview, phase=phase)
+    result = verify_version(preview, phase=phase, expected=(attempt.draft.snapshot, attempt.draft.classes))
     if not result.ready:
         return (*result.blockers, *(issue.message for issue in result.findings if issue.severity == "error"))
     return ()

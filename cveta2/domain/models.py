@@ -4,6 +4,7 @@ import json
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, override
 
+from detection_dataset_contract import CVETA_COLUMNS, columns
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -90,8 +91,7 @@ class LabelInfo(BaseModel):
         return "  ".join(parts)
 
 
-type Split = Literal["train", "val", "test"]
-"""Allowed values for the ``split`` field (our convention for dataset splits)."""
+type Split = columns.Split
 
 
 type JobStage = Literal["annotation", "validation", "acceptance"]
@@ -153,8 +153,7 @@ def _validate_image_path(v: str | None) -> str | None:
 class _ImageRecordBase(BaseModel):
     """Shared validators and sparse CSV row for per-image record models.
 
-    Declares no fields so each subclass keeps its own field order
-    (``CSV_COLUMNS`` is derived from ``BBoxAnnotation`` field order).
+    Declares no fields so each subclass keeps its own field order.
     """
 
     capture_frame_path = model_validator(mode="before")(_capture_frame_path)
@@ -211,10 +210,7 @@ class BBoxAnnotation(_ImageRecordBase):
         return row
 
 
-# Canonical CSV column order shared by all AnnotationRecord variants.
-# Inferred from BBoxAnnotation (full schema); every to_csv_row() must use these
-# keys.  ``frame_path`` is internal (kept in cache JSON, not written to CSV).
-CSV_COLUMNS: tuple[str, ...] = tuple(name for name in BBoxAnnotation.model_fields if name != "frame_path")
+CSV_COLUMNS = CVETA_COLUMNS
 
 
 _EMPTY_ATTRIBUTES_JSON = json.dumps({})

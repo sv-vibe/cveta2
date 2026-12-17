@@ -1,7 +1,5 @@
 """Strict CSV decoding without pandas inference or silent row repair."""
 
-import csv
-import io
 import json
 import os
 import warnings
@@ -11,6 +9,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 import pandas as pd
+from detection_dataset_contract import ContractError
+from detection_dataset_contract.tables import decode_csv
 
 from cveta2.application.ports.verification import LoadedVerification
 from cveta2.domain.verification.models import (
@@ -25,18 +25,11 @@ from cveta2.domain.verification.models import (
 def read_csv_bytes(content: bytes, *, source: str = "<memory>") -> pd.DataFrame:
     """Parse one captured byte snapshot without lexical inference."""
     try:
-        reader = csv.reader(io.StringIO(content.decode("utf-8-sig"), newline=""), strict=True)
-        header = next(reader, None)
-        if not header or any(not value for value in header) or len(header) != len(set(header)):
-            raise DatasetInputError("CSV must have unique, nonempty column names.")
-        rows: list[list[str]] = []
-        for record, row in enumerate(reader, start=2):
-            if len(row) != len(header):
-                raise DatasetInputError(f"CSV record {record} has {len(row)} cells; expected {len(header)}.")
-            rows.append(row)
-    except (UnicodeError, csv.Error) as error:
-        raise DatasetInputError(f"Cannot read CSV {source}: {error}") from error
-    return pd.DataFrame(rows, columns=header, dtype=object)
+        return decode_csv(content)
+    except ContractError as error:
+        if error.__cause__ is not None:
+            raise DatasetInputError(f"Cannot read CSV {source}: {error.__cause__}") from error.__cause__
+        raise DatasetInputError(str(error)) from None
 
 
 def read_csv(path: str | Path) -> pd.DataFrame:

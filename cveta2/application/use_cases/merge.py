@@ -3,19 +3,12 @@
 from pathlib import Path
 
 import pandas as pd
+from detection_dataset_contract.operations import MERGE_COLUMNS
 
 from cveta2.application.ports.dataset import DatasetFiles
 from cveta2.domain.merge import _merge_datasets, reopened_images
 
-_REQUIRED_COLUMNS = {
-    "bbox_y_tl",
-    "bbox_x_br",
-    "instance_shape",
-    "bbox_y_br",
-    "bbox_x_tl",
-    "instance_label",
-    "image_name",
-}
+_REQUIRED_COLUMNS = set(MERGE_COLUMNS)
 
 
 def merge_datasets(  # noqa: PLR0913

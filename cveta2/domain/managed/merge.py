@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import pandas as pd
+from detection_dataset_contract import inventory
 from pydantic import ValidationError
 
 from cveta2.domain.managed.metadata import ManagedDatasetError
@@ -20,14 +21,12 @@ from cveta2.domain.partition import completed_task_ids, in_progress_table, parti
 from cveta2.domain.verification.cells import is_missing, nonnegative_id, number
 from cveta2.domain.verification.schema import REQUIRED_COLUMNS
 
+source_archive = inventory.source_archive
+
+
 DEFERRED_JOB_IDS = "deferred_job_ids"
 
 _SIZE_COLUMNS = ("image_width", "image_height")
-
-
-def source_archive(index: int) -> str:
-    """Locate original rows by position in the source inventory."""
-    return f"extended/sources/source_{index}.csv.tar.gz"
 
 
 def concatenate(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:

@@ -4,11 +4,10 @@ from collections.abc import Mapping
 from typing import cast
 
 import pandas as pd
+from detection_dataset_contract import SPLITS
 
 from cveta2.domain.models import Split
 from cveta2.domain.verification.cells import is_missing
-
-_SPLITS = frozenset({"train", "val", "test"})
 
 
 def _pairs(frame: pd.DataFrame) -> list[tuple[object, object]]:
@@ -23,7 +22,7 @@ def published_splits(frame: pd.DataFrame) -> dict[str, Split]:
     """Map each named image to its valid split; a name held with two splits is left out."""
     seen: dict[str, set[str]] = {}
     for name, split in _pairs(frame):
-        if isinstance(name, str) and name and isinstance(split, str) and split in _SPLITS:
+        if isinstance(name, str) and name and isinstance(split, str) and split in SPLITS:
             seen.setdefault(name, set()).add(split)
     return {name: cast("Split", next(iter(splits))) for name, splits in seen.items() if len(splits) == 1}
 

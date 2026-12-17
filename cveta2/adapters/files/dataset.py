@@ -6,6 +6,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pandas as pd
+from detection_dataset_contract import ContractError
+from detection_dataset_contract.tables import read_detection_csv
 from loguru import logger
 
 from cveta2.adapters.files.materialization import _confined_destination
@@ -15,7 +17,6 @@ from cveta2.domain.models import CSV_COLUMNS, DeletedImage, ProjectAnnotations
 from cveta2.domain.output import (
     _UTF8,
     CSV_LABELS,
-    CSV_READ_OPTIONS,
     CSV_WRITE_OPTIONS,
     format_counts,
 )
@@ -54,10 +55,18 @@ def read_dataset_csv(
     if not path.is_file():
         raise Cveta2Error(f"Ошибка: файл не найден: {path}")
     try:
-        with path.open("rb") as stream:
-            if any(b"\x00" in chunk for chunk in iter(lambda: stream.read(65536), b"")):
-                raise Cveta2Error(f"Ошибка: CSV {path} содержит нулевой байт")
-        df = pd.read_csv(path, **CSV_READ_OPTIONS)
+        return _decode_dataset(path, path.read_bytes(), required_columns, require_task_id_column=require_task_id_column)
+    except OSError as exc:
+        raise Cveta2Error(f"Ошибка: не удалось прочитать CSV {path}: {exc}") from exc
+
+
+def _decode_dataset(
+    path: Path, data: bytes, required_columns: set[str], *, require_task_id_column: bool = False
+) -> pd.DataFrame:
+    try:
+        df = read_detection_csv(data, source=True)
+    except ContractError as error:
+        raise Cveta2Error(f"Ошибка: CSV {path} содержит нулевой байт") from error
     except pd.errors.EmptyDataError as e:
         raise Cveta2Error(f"Ошибка: файл {path} пуст, нет даже строки заголовка") from e
     except (pd.errors.ParserError, UnicodeError, OSError) as e:
@@ -219,7 +228,8 @@ def read_deleted_names(path: Path | None) -> set[str]:
         raise Cveta2Error(f"Ошибка: файл не найден: {path}")
 
     try:
-        text = read_text_utf8(path)
+        data = path.read_bytes()
+        text = data.decode(_UTF8)
     except (UnicodeError, OSError) as exc:
         raise Cveta2Error(f"Ошибка: не удалось прочитать {path}: {exc}") from exc
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -228,7 +238,7 @@ def read_deleted_names(path: Path | None) -> set[str]:
         logger.info(f"Загружен {path}: {len(legacy_names)} удалённых изображений")
         return legacy_names
 
-    df = read_dataset_csv(path, {"image_name"})
+    df = _decode_dataset(path, data, {"image_name"})
     names = set(df["image_name"].dropna().unique())
     logger.info(f"Загружен {path}: {len(names)} удалённых изображений")
     return names
@@ -239,8 +249,8 @@ def _read_baseline_sibling(sibling: Path) -> pd.DataFrame | None:
     if not sibling.is_file():
         return None
     try:
-        return pd.read_csv(sibling, **CSV_READ_OPTIONS)
-    except (pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeError, OSError) as exc:
+        return read_detection_csv(sibling.read_bytes(), source=True)
+    except (ContractError, pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeError, OSError) as exc:
         logger.warning(f"{sibling} не прочитан ({exc}) — его задачи считаются новыми")
         return None
 

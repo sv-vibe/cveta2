@@ -5,46 +5,41 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from cveta2.domain.bundle.models import ClassInfo, DatasetMetadata
 from cveta2.domain.bundle.splits import changed_splits, published_splits
-from cveta2.domain.bundle.validation import trainability_gaps, validate_bundle
+from cveta2.domain.bundle.validation import (
+    contract_blockers,
+    require_local_paths,
+    trainability_blockers,
+    training_media_issues,
+)
 from cveta2.domain.managed.classes import (
     FORBIDDEN_CLASS,
     MISSING_CLASS,
-    canonical_labels,
-    label_findings,
-    missing_classes,
-    relabelled,
+    assess_labels,
 )
 from cveta2.domain.managed.publication import PublicationChanges
 from cveta2.domain.managed.review import remember_review_repairs
-from cveta2.domain.verification.models import Issue, ValidationOptions
-from cveta2.domain.verification.schema import schema_issues
-from cveta2.domain.verification.validation import validate_dataframe
+from cveta2.domain.verification.models import Issue
+from cveta2.domain.verification.validation import DraftValidation
 
 if TYPE_CHECKING:
     import pandas as pd
 
+    from cveta2.domain.managed.classes import LabelAssessment
     from cveta2.domain.managed.publication import PublicationDraft, PublicationMedia, PublicationParent
     from cveta2.domain.managed.registry import SavedClasses
     from cveta2.domain.verification.models import ValidationResult
 
 CLASS_BLOCKER_CODES = frozenset({FORBIDDEN_CLASS, MISSING_CLASS})
-_SPLITS = frozenset({"train", "val", "test"})
-_TRAINABILITY = {
-    "train_images": "Required train split has no valid images.",
-    "val_images": "Required val split has no valid images.",
-    "train_box": "At least one valid training box is required.",
-}
 
 
 def _named_images(frame: pd.DataFrame) -> set[str]:
     return {name for name in frame.get("image_name", []) if isinstance(name, str) and name}
 
 
-def _source_issues(frame: pd.DataFrame) -> list[Issue]:
-    """Check source columns whose meaning the training profile does not cover."""
-    issues = [issue for issue in schema_issues(frame, "cveta2") if issue.code != "negative_coordinate"]
+def _source_issues(frame: pd.DataFrame, fields: tuple[Issue, ...]) -> list[Issue]:
+    """Carry over source problems except negative coordinates that training may repair."""
+    issues = [issue for issue in fields if issue.code != "negative_coordinate"]
     if "instance_shape" in frame:
         issues.extend(
             Issue(
@@ -57,11 +52,6 @@ def _source_issues(frame: pd.DataFrame) -> list[Issue]:
             if shape == "deleted"
         )
     return issues
-
-
-def _quarantine_findings(original: pd.DataFrame, classes: SavedClasses) -> list[Issue]:
-    """Collect the managed findings whose error sends the row's whole image to review."""
-    return [*_source_issues(original), *label_findings(original, classes)]
 
 
 def _surviving(original: pd.DataFrame, positions: tuple[int, ...], findings: list[Issue]) -> list[tuple[int, int]]:
@@ -102,11 +92,20 @@ def _merge_validation(
     )
 
 
-def _canonicalize(original: pd.DataFrame, draft: PublicationDraft) -> tuple[pd.DataFrame, dict[int, str], list[Issue]]:
-    """Write each resolved label as its class's current name and record the repair."""
-    renamed = canonical_labels(original, draft.classes)
-    working = relabelled(original, renamed)
-    repairs = [
+def validate_annotations(draft: PublicationDraft, media: PublicationMedia) -> ValidationResult:
+    """Quarantine managed findings and count required classes only on surviving rows."""
+    original = draft.annotations
+    labels = assess_labels(original, draft.classes)
+    paths = [path or f"/.cveta2-external/{position}" for position, path in enumerate(media.paths)]
+    checked = DraftValidation(original, renames=labels.renames, paths=paths)
+    if checked.structural:
+        return checked.source()
+    require_local_paths(paths)
+    training = checked.training(media.inspection)
+    findings = [*_source_issues(original, checked.fields), *labels.findings]
+    if not training.structural_errors:
+        findings.extend(training_media_issues(media.inspection))
+    findings.extend(
         Issue(
             code="class_canonicalized",
             message=f"Canonicalized class {original.iloc[position]['instance_label']!r} to {name!r}.",
@@ -114,71 +113,40 @@ def _canonicalize(original: pd.DataFrame, draft: PublicationDraft) -> tuple[pd.D
             row_position=position,
             columns=("instance_label",),
         )
-        for position, name in renamed.items()
-    ]
-    return working, renamed, repairs
-
-
-def _accepted_labels(frame: pd.DataFrame) -> dict[str, ClassInfo]:
-    """Let training validation accept every label; the saved registry already decided each one."""
-    labels = dict.fromkeys(label for label in frame.get("instance_label", []) if isinstance(label, str) and label)
-    return {label: ClassInfo(prod_id=index) for index, label in enumerate(labels)}
-
-
-def validate_annotations(draft: PublicationDraft, media: PublicationMedia) -> ValidationResult:
-    """Check source structure and saved class expectations, canonicalize labels and quarantine broken images.
-
-    Boxes whose class ``classes.yaml`` marks empty, or whose label is ambiguous or
-    unknown, quarantine their image. After every quarantine decision each required
-    class needs a box among the cleaned rows; a missing one is a dataset-level error.
-    """
-    original = draft.annotations
-    if any(issue.row_position is None for issue in _source_issues(original)):
-        return validate_dataframe(original)
-    working, renamed, canonicalized = _canonicalize(original, draft)
-    working["image_path"] = [
-        media.paths[position] or f"/.cveta2-external/{position}" for position in range(len(original))
-    ]
-    metadata = DatasetMetadata(api_url=draft.definition.api_url, classes=_accepted_labels(working))
-    training = validate_bundle(working, metadata, inspection=media.inspection, allow_empty_split=True)
-    findings = [*_quarantine_findings(original, draft.classes), *canonicalized]
-    validation = _merge_validation(original, training.result, findings, media)
+        for position, name in labels.renames.items()
+    )
+    validation = _merge_validation(original, training, findings, media)
     repaired = {position: cells.copy() for position, cells in validation.repaired_cells.items()}
-    for position, name in renamed.items():
+    for position, name in labels.renames.items():
         repaired.setdefault(position, {})["instance_label"] = name
-    if not validation.structural_errors:
-        # Appended after the merge, which keeps one finding per code and row: each class stays its own error.
-        missing = missing_classes(validation.clean, draft.classes)
-        validation = replace(validation, issues=(*missing, *validation.issues))
-    validation = replace(validation, repaired_cells=repaired)
+    # Append after merging row findings so each missing class remains a separate error.
+    missing = () if validation.structural_errors else labels.missing(draft.classes, validation.clean_row_positions)
+    validation = replace(
+        validation,
+        issues=(*missing, *validation.issues),
+        repaired_cells=repaired,
+        checked_checks=(*training.checked_checks, "class_policy", "training_images", "trainability"),
+    )
     return remember_review_repairs(original, validation, media.inspection)
 
 
-def publishable_rows(original: pd.DataFrame, classes: SavedClasses) -> pd.DataFrame | None:
-    """Return the rows publication would keep, decided without image files, or ``None`` after a structural error.
-
-    This is ``validate_annotations`` without the image inspection: the same managed
-    findings quarantine whole images and the same training profile decides which
-    other errors reject a row or its image, with the declared image dimensions in
-    place of measured ones. Offline verification counts required classes on these
-    rows. A finding that needs the image itself (an unreadable file, a format or
-    size the training consumer refuses, dimensions that disagree with the file)
-    cannot be decided here, so such rows still count.
-    """
-    findings = _quarantine_findings(original, classes)
-    if any(issue.row_position is None for issue in findings):
-        return None
-    working = relabelled(original, canonical_labels(original, classes))
-    working["image_path"] = [f"/.cveta2-external/{position}" for position in range(len(original))]
-    training = validate_dataframe(
-        working,
-        profile="clearml-yolo",
-        options=ValidationOptions(check_images=False, emit_warnings=False),
-        allow_empty_split=True,
-    )
+def publishable_positions(
+    original: pd.DataFrame, checked: DraftValidation, labels: LabelAssessment
+) -> tuple[int, ...] | None:
+    """Use offline source findings and declared bounds to count boxes after quarantine."""
+    training = checked.training()
     if training.structural_errors:
         return None
-    return working.iloc[[position for _, position in _surviving(original, training.clean_row_positions, findings)]]
+    findings = [*_source_issues(original, checked.fields), *labels.findings]
+    return tuple(position for _, position in _surviving(original, training.clean_row_positions, findings))
+
+
+def publishable_rows(original: pd.DataFrame, classes: SavedClasses) -> pd.DataFrame | None:
+    """Return the canonical source rows eligible for offline class coverage."""
+    labels = assess_labels(original, classes)
+    checked = DraftValidation(original, renames=labels.renames)
+    positions = publishable_positions(original, checked, labels)
+    return None if positions is None else checked.projected_rows(positions)
 
 
 def publication_changes(
@@ -216,12 +184,14 @@ def publication_blockers(
         blockers.append("dataset.csv has structural validation errors.")
     if changes.missing_split_images:
         blockers.append("Pending split for: " + ", ".join(changes.missing_split_images))
-    if "split" in draft.annotations and any(split and split not in _SPLITS for split in draft.annotations["split"]):
+    if "split" in draft.annotations and any(issue.code == "invalid_split" for issue in validation.issues):
         blockers.append("Every split must be train, val or test.")
     if validation.clean.empty:
         blockers.append("No valid images remain for publication.")
     elif not changes.missing_split_images:
-        blockers.extend(_TRAINABILITY[gap] for gap in trainability_gaps(validation.clean))
+        blockers.extend(trainability_blockers(validation.clean))
+    if not blockers:
+        blockers.extend(contract_blockers(validation.clean, {}, positions=validation.clean_row_positions))
     if changes.split_changes and not force_resplit:
         blockers.append("Published splits changed. Use --force-resplit to confirm the new assignments.")
     return (*blockers, *class_blockers(validation))
