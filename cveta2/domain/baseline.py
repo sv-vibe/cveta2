@@ -5,12 +5,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
+from detection_dataset_contract.operations import BASELINE_COLUMNS
 
 from cveta2.domain.errors import Cveta2Error
 from cveta2.domain.partition import completed_task_ids, usable_task_ids
 from cveta2.domain.verification.cells import explicitly_true
 
-REQUIRED_COLUMNS = {"job_stage", "job_state", "task_id"}
+REQUIRED_COLUMNS = set(BASELINE_COLUMNS)
 SIBLING_CSV_NAMES = ("obsolete.csv", "deleted.csv")
 IN_PROGRESS_CSV_NAME = "in_progress.csv"
 

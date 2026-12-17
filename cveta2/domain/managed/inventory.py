@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
+from detection_dataset_contract import columns
 from pydantic import ValidationError
 
 from cveta2.domain.managed.metadata import ManagedDatasetError
@@ -15,20 +16,9 @@ from cveta2.domain.managed.snapshot import (
     ProjectObservation,
 )
 
-TASK_COLUMNS = (
-    "source_index",
-    "task_id",
-    "task_status",
-    "task_updated_at",
-    "outcome",
-    "job_id",
-    "job_type",
-    "start_frame",
-    "stop_frame",
-    "job_stage",
-    "job_state",
-    "job_updated_at",
-)
+TASK_COLUMNS = columns.TASK_COLUMNS
+
+
 _TASK_FIELDS = 5
 _NO_JOB = ("",) * (len(TASK_COLUMNS) - _TASK_FIELDS)
 

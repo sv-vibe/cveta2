@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
+from detection_dataset_contract.operations import EXPORT_COLUMNS
 from loguru import logger
 
 from cveta2.application.ports.conversion import ConversionFiles
@@ -122,7 +123,7 @@ def prepare_export(  # noqa: PLR0913
     csv_path = Path(dataset)
     out_dir = Path(output_dir)
 
-    df = files.read_dataset_csv(csv_path, {"image_name", "instance_shape", "split"})
+    df = files.read_dataset_csv(csv_path, set(EXPORT_COLUMNS))
     df = df[df["instance_shape"].isin(["box", "none"])].copy()
     _validate_splits(df)
     _validate_export_rows(df, csv_path)

@@ -23,10 +23,9 @@ classifiers = [
 dependencies = [
     "boto3>=1.42.49",
     "cvat-sdk>=2.82.0",
-    "detection-dataset-contract>=1.0.1,<2",
+    "detection-dataset-contract>=1.1.0,<2",
     "loguru>=0.7.3",
     "pandas>=2.2.3",
-    "pandera[pandas]>=0.34.1,<0.35",
     "pydantic>=2.12.5",
     "pyyaml>=6.0.2",
     "questionary>=2.0.0",
@@ -104,6 +103,7 @@ dev = [
     "deptry>=0.23",
     "hypothesis>=6.130",
     "go-task-bin>=3.54.0",
+    "pandera[pandas]>=0.34.1,<0.35",
 ]
 
 [tool.semantic_release]
@@ -193,10 +193,6 @@ warn_unused_configs = true
 # ignores .gitignore.
 exclude = ["vendor/", "local/"]
 enable_error_code = ["explicit-override"]
-
-[[tool.mypy.overrides]]
-module = ["detection_dataset_contract"]
-follow_untyped_imports = true
 
 [[tool.mypy.overrides]]
 module = ["cvat_sdk.*"]

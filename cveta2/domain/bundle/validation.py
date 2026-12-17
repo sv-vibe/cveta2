@@ -1,12 +1,13 @@
 """Training-bundle policy around the offline validator, preserving original evidence."""
 
-import re
 from collections import defaultdict
+from collections.abc import Iterable
 from pathlib import PurePath
 from typing import Literal
 
 import pandas as pd
-from detection_dataset_contract import ContractError, validate_rows
+from detection_dataset_contract.training import MINIMUM_IMAGE_DIMENSION, NATIVE_IMAGE_EXTENSIONS
+from detection_dataset_contract.verification import publication_issue
 
 from cveta2.domain.bundle.classes import class_lookup
 from cveta2.domain.bundle.models import BundleValidation, DatasetMetadata, image_path_error, is_local_image_path
@@ -29,24 +30,10 @@ _TRAINABILITY_BLOCKERS: dict[TrainabilityGap, str] = {
 # Portable consumer contract, inspected in clearml-yolo dataset_records.py, without
 # the extensions Pillow cannot decode (heic, heif, dng): listing those would promise
 # support while every such image is quarantined as unreadable.
-_MIN_SIDE = 10
-_NATIVE_EXTENSIONS = frozenset(
-    {
-        "avif",
-        "bmp",
-        "jp2",
-        "jpeg",
-        "jpg",
-        "mpo",
-        "png",
-        "tif",
-        "tiff",
-        "webp",
-    }
-)
+_NATIVE_EXTENSIONS = NATIVE_IMAGE_EXTENSIONS.difference({"dng", "heic", "heif"})
 
 
-def _training_media_issues(inspection: MediaInspection) -> list[Issue]:
+def training_media_issues(inspection: MediaInspection) -> list[Issue]:
     """Apply consumer format and minimum-size policy to decoded media facts."""
     issues: list[Issue] = []
     for fact in inspection.rows:
@@ -64,10 +51,10 @@ def _training_media_issues(inspection: MediaInspection) -> list[Issue]:
                 "training_image_format",
                 f"Unsupported decoded image format: {fact.image_format}",
             )
-        elif fact.size is not None and min(fact.size) < _MIN_SIDE:
+        elif fact.size is not None and min(fact.size) < MINIMUM_IMAGE_DIMENSION:
             failure = (
                 "training_image_size",
-                f"Training image sides must be at least 10 pixels: {fact.size}",
+                f"Training image sides must be at least {MINIMUM_IMAGE_DIMENSION} pixels: {fact.size}",
             )
         if failure is not None:
             issues.append(
@@ -188,57 +175,54 @@ def trainability_gaps(clean: pd.DataFrame) -> tuple[TrainabilityGap, ...]:
     return tuple(gaps)
 
 
+def trainability_blockers(clean: pd.DataFrame) -> list[str]:
+    """Describe missing splits or boxes for a clean dataset with final assignments."""
+    return [_TRAINABILITY_BLOCKERS[gap] for gap in trainability_gaps(clean)]
+
+
+def require_local_paths(paths: Iterable[object]) -> None:
+    """Enforce the local path policy without printing nonlocal credentials."""
+    for row, value in enumerate(paths, 2):
+        if not is_local_image_path(value):
+            raise image_path_error(value, row)
+
+
 def _prepare_policy(
-    frame: pd.DataFrame, metadata: DatasetMetadata, *, allow_empty_split: bool
-) -> tuple[pd.DataFrame, list[Issue], list[str], dict[str, list[int]]]:
-    working = frame.copy(deep=True)
-    issues: list[Issue] = []
-    blockers: list[str] = []
+    frame: pd.DataFrame, metadata: DatasetMetadata
+) -> tuple[pd.DataFrame, list[Issue], dict[str, list[int]]]:
     groups: dict[str, list[int]] = defaultdict(list)
-    if frame.columns.is_unique:
-        if "image_path" in frame:
-            for row, value in enumerate(frame["image_path"], 2):
-                if not is_local_image_path(value):
-                    raise image_path_error(value, row)
-        if not allow_empty_split and (
-            "split" not in frame
-            or any(
-                not isinstance(value, str) or value not in {"train", "val", "test"} for value in frame.get("split", [])
-            )
-        ):
-            blockers.append("Every input row must have a valid train, val or test split assignment.")
-        if "image_name" in frame:
-            for position, name in enumerate(frame["image_name"]):
-                key = name if isinstance(name, str) and name else f"\x00unidentified:{position}"
-                groups[key].append(position)
-        working, issues = _canonicalize_classes(frame, metadata)
-    return working, issues, blockers, groups
+    if not frame.columns.is_unique:
+        return frame, [], groups
+    if "image_path" in frame:
+        require_local_paths(frame["image_path"])
+    if "image_name" in frame:
+        for position, name in enumerate(frame["image_name"]):
+            key = name if isinstance(name, str) and name else f"\x00unidentified:{position}"
+            groups[key].append(position)
+    working, issues = _canonicalize_classes(frame, metadata)
+    return working, issues, groups
 
 
 def _publication_blockers(frame: pd.DataFrame, metadata: DatasetMetadata, inspection: MediaInspection) -> list[str]:
     """Check the literal cells from the captured CSV using the paths and dimensions already inspected."""
     if metadata.schema_version is None:
         return ["Missing dataset.yaml schema_version. Prepare again or set schema_version: 1 before publication."]
-    paths = {}
-    sizes = {}
-    raw_paths = frame["image_path"].tolist()
-    for fact in inspection.rows:
-        if fact.canonical_path is not None:
-            path = PurePath(fact.canonical_path)
-            paths[raw_paths[fact.row_position]] = path
-            sizes[path] = fact.size
-    try:
-        validate_rows(
-            frame.columns.tolist(),
-            frame.itertuples(index=False, name=None),
-            resolve_path=lambda raw: paths.get(raw) or PurePath(raw),
-            image_size=sizes.get,
-        )
-    except ContractError as error:
-        # Contract diagnostics can contain cell values. Keep the row location and omit those values.
-        location = re.match(r"CSV row \d+", str(error))
-        return [f"{location[0] if location else 'dataset.csv'} violates the published detection dataset v1 contract."]
-    return []
+    paths = {fact.row_position: fact.canonical_path for fact in inspection.rows if fact.canonical_path is not None}
+    return contract_blockers(frame, paths)
+
+
+def contract_blockers(
+    frame: pd.DataFrame, paths: dict[int, str], *, positions: tuple[int, ...] | None = None
+) -> list[str]:
+    """Report a violation on the original CSV row even after quarantine."""
+    finding = publication_issue(frame, paths)
+    if finding is None:
+        return []
+    row = finding.row_position
+    if row is not None and positions is not None:
+        row = positions[row]
+    location = f"CSV row {row + 2}" if row is not None else "dataset.csv"
+    return [f"{location} violates the published detection dataset v1 contract. {finding.message}"]
 
 
 def _repaired_cells(
@@ -269,7 +253,7 @@ def validate_bundle(
     never checked here; callers use ``missing_active_classes``.
     """
     inspection = inspection or MediaInspection(rows=())
-    working, issues, blockers, groups = _prepare_policy(frame, metadata, allow_empty_split=allow_empty_split)
+    working, issues, groups = _prepare_policy(frame, metadata)
     core = validate_dataframe(
         working,
         profile="clearml-yolo",
@@ -277,7 +261,15 @@ def validate_bundle(
         inspection=inspection,
         allow_empty_split=allow_empty_split,
     )
-    issues.extend(_training_media_issues(inspection) if not core.structural_errors else [])
+    blockers: list[str] = []
+    if (
+        not allow_empty_split
+        and frame.columns.is_unique
+        and ("split" not in frame or any(issue.code == "invalid_split" for issue in core.issues))
+    ):
+        blockers.append("Every input row must have a valid train, val or test split assignment.")
+    if not core.structural_errors:
+        issues.extend(training_media_issues(inspection))
     direct = {issue.row_position for issue in issues if issue.severity == "error" and issue.row_position is not None}
     quarantined: set[int] = set()
     for positions in groups.values():
@@ -308,7 +300,7 @@ def validate_bundle(
     if clean.empty:
         blockers.append("No valid images remain for upload.")
     elif not allow_empty_split:
-        blockers.extend(_TRAINABILITY_BLOCKERS[gap] for gap in trainability_gaps(clean))
+        blockers.extend(trainability_blockers(clean))
     result = ValidationResult(
         profile=core.profile,
         clean=clean,

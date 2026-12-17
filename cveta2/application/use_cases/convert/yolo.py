@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import pandas as pd
+from detection_dataset_contract import SPLITS
 from loguru import logger
 
 from cveta2.application.ports.conversion import ConversionFiles
@@ -187,7 +188,7 @@ def _dataset_images(
     label or image is read.
     """
     images: list[tuple[str, Path]] = []
-    for split_key in ("train", "val", "test"):
+    for split_key in SPLITS:
         split_val = ds_config.get(split_key)
         if split_val:
             images.extend((split_key, path) for path in files.split_images(split_val, dataset_root))

@@ -1,12 +1,12 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.14"
 resolution-markers = [
     "python_full_version >= '3.13' and sys_platform == 'win32'",
-    "python_full_version < '3.13' and sys_platform == 'win32'",
     "python_full_version >= '3.13' and sys_platform == 'emscripten'",
-    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version >= '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'win32'",
+    "python_full_version < '3.13' and sys_platform == 'emscripten'",
     "python_full_version < '3.13' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
@@ -310,7 +310,6 @@ dependencies = [
     { name = "imagesize" },
     { name = "loguru" },
     { name = "pandas" },
-    { name = "pandera", extra = ["pandas"] },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -330,6 +329,7 @@ dev = [
     { name = "import-linter" },
     { name = "mypy" },
     { name = "pandas-stubs" },
+    { name = "pandera", extra = ["pandas"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-randomly" },
@@ -346,11 +346,10 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.42.49" },
     { name = "clearml", extras = ["s3"], specifier = ">=2.1.12,<3" },
     { name = "cvat-sdk", specifier = ">=2.82.0" },
-    { name = "detection-dataset-contract", specifier = ">=1.0.1,<2" },
+    { name = "detection-dataset-contract", specifier = ">=1.1.0,<2" },
     { name = "imagesize", specifier = ">=2.0.1" },
     { name = "loguru", specifier = ">=0.7.3" },
     { name = "pandas", specifier = ">=2.2.3" },
-    { name = "pandera", extras = ["pandas"], specifier = ">=0.34.1,<0.35" },
     { name = "pillow", specifier = ">=11.3" },
     { name = "pydantic", specifier = ">=2.12.5" },
     { name = "pyyaml", specifier = ">=6.0.2" },
@@ -370,6 +369,7 @@ dev = [
     { name = "import-linter", specifier = ">=2.13" },
     { name = "mypy", specifier = ">=2.3.0" },
     { name = "pandas-stubs", specifier = ">=2.3.3.260113" },
+    { name = "pandera", extras = ["pandas"], specifier = ">=0.34.1,<0.35" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "pytest-randomly", specifier = ">=5.0.0" },
@@ -406,11 +406,16 @@ wheels = [
 
 [[package]]
 name = "detection-dataset-contract"
-version = "1.0.1"
+version = "1.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/cb/82/5ff1429e8ba5b8d88454ad7ed6dc0f93c10ad7b70384216018823e7a4ccb/detection_dataset_contract-1.0.1.tar.gz", hash = "sha256:f62c66af750591ca54ed7ea95c52cf9235362253b7291a78d4caeade77d622ea", size = 5637, upload-time = "2026-12-04T17:32:56.72Z" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "pandera", extra = ["pandas"] },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e4/61/333ea01ef8b51a07c491b215229434082642675b040ff0a47e40b4cbf178/detection_dataset_contract-1.1.0.tar.gz", hash = "sha256:3ffb42fe345b6f506ebbf0c6fdf7d677f10a34ae8a7cacd523811576829460b4", size = 32893, upload-time = "2026-12-17T15:10:52.399Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ee/f3/eebdca309d9cc4ce513b8229c01a354e57ffe2ed3443d520f5d8cf3ac276/detection_dataset_contract-1.0.1-py3-none-any.whl", hash = "sha256:0b2f2fcbaf21f9d68b78b79517d4f265257edc2dd1d5453f82ed405fc3673d1a", size = 7058, upload-time = "2026-12-04T17:32:55.728Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/55/15b0d559165aef31ba74d6876cfdfe40724dd9fdce0290149e77b7759647/detection_dataset_contract-1.1.0-py3-none-any.whl", hash = "sha256:ec01fbfe569cd853f9382e560662f8a3fffb6e2a1fd52d7ed9785290e56d0040", size = 41085, upload-time = "2026-12-17T15:10:51.312Z" },
 ]
 
 [[package]]

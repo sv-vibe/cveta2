@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 import pandas as pd
+from detection_dataset_contract import inventory
 from pydantic import BaseModel, ConfigDict, Field
 
 from cveta2.domain.bundle.models import (
@@ -20,8 +21,8 @@ from cveta2.domain.bundle.models import (
 from cveta2.domain.configuration.models import ClearMLDestination
 
 SOURCE_NAMES = ("dataset.csv", "obsolete.csv", "in_progress.csv", "deleted.csv")
-SOURCES_ARCHIVE = "sources.tar.gz"
-PUBLISHED_NAMES = ("dataset.csv", "dataset.yaml", "tasks.yaml", SOURCES_ARCHIVE)
+SOURCES_ARCHIVE = inventory.SOURCES_ARCHIVE
+PUBLISHED_NAMES = inventory.UPLOAD_FILES
 
 
 class PrepareOptions(BaseModel):

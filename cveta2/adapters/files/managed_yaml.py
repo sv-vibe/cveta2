@@ -5,6 +5,8 @@ import io
 from collections.abc import Sequence
 
 import yaml
+from detection_dataset_contract import ContractError
+from detection_dataset_contract.tables import records
 from pydantic import BaseModel, ValidationError
 
 from cveta2.adapters.files.strict_yaml import load_strict_yaml, validation_details
@@ -41,12 +43,10 @@ def parse_classes(content: str | bytes, name: str = "classes.yaml") -> SavedClas
 
 def _task_cells(content: bytes, name: str) -> list[list[str]]:
     try:
-        text = content.decode("utf-8")
-        if "\x00" in text:
-            raise ManagedDatasetError(f"{name}: CSV contains a NUL byte.")
-        rows = list(csv.reader(io.StringIO(text, newline=""), strict=True))
-    except (UnicodeDecodeError, csv.Error) as error:
-        raise ManagedDatasetError(f"{name}: cannot parse CSV ({type(error).__name__}).") from None
+        rows = list(records(content))
+    except ContractError as error:
+        detail = f"cannot parse CSV ({type(error.__cause__).__name__})." if error.__cause__ else str(error)
+        raise ManagedDatasetError(f"{name}: {detail}") from None
     if not rows or tuple(rows[0]) != TASK_COLUMNS:
         raise ManagedDatasetError(f"{name}: the CSV header must be {','.join(TASK_COLUMNS)}.")
     return rows[1:]

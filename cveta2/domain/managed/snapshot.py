@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
+from detection_dataset_contract import inventory
 from pydantic import BeforeValidator, Field, field_validator, model_validator
 
 from cveta2.domain.configuration.models import CvatIdentity
@@ -25,7 +26,8 @@ def _timestamp(value: object) -> str:
     return value
 
 
-SNAPSHOT_VERSION = 4
+SNAPSHOT_VERSION = inventory.SNAPSHOT_VERSION
+
 
 type Timestamp = Annotated[str, BeforeValidator(_timestamp)]
 type Identifier = Annotated[int, Field(gt=0)]
