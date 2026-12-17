@@ -12,6 +12,7 @@ from typing import cast
 import pandas as pd
 import pytest
 import yaml
+from detection_dataset_contract import classify_inventory, read_published_csv, validate_bundle_version
 
 from cveta2.adapters.clearml.bundle import S3Roots
 from cveta2.application.ports.dataset_bundle import BundleServices
@@ -77,6 +78,10 @@ def test_upload_publishes_four_files_with_output_uri_and_writes_publication_json
     assert publication.dataset_id == "child"
     assert yaml.safe_load(store.published["dataset.yaml"])["schema_version"] == 1
     assert set(store.published) == set(PUBLISHED_NAMES)
+    inventory = classify_inventory(store.published)
+    assert inventory == "upload"
+    validate_bundle_version(yaml.safe_load(store.published["dataset.yaml"]), inventory=inventory)
+    assert read_published_csv(store.published["dataset.csv"]).rows
     assert {name: store.published[name] for name in expected} == expected
     assert store.published["tasks.yaml"] == (prepared / "tasks.yaml").read_bytes()
     assert store.output_uri == "s3://bucket/.clearml"

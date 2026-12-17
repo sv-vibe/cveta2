@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
+from detection_dataset_contract.operations import UPLOAD_COLUMNS
 
 from cveta2.application.ports.cache import CacheInvalidator
 from cveta2.application.ports.managed_progress import Phase
@@ -14,7 +15,7 @@ from cveta2.application.ports.storage import UploadStorage
 from cveta2.application.ports.workflow_files import UploadFiles
 from cveta2.domain.storage import CloudStorageInfo
 
-UPLOAD_REQUIRED_COLUMNS: set[str] = {"image_name", "instance_label"}
+UPLOAD_REQUIRED_COLUMNS: set[str] = set(UPLOAD_COLUMNS)
 """Columns an upload CSV must carry, shared by CLI and API adapters."""
 
 

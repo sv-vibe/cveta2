@@ -146,17 +146,18 @@ class LabelResolver:
             return AmbiguousLabel(tuple(entry.api.number for entry in matches))
         return matches[0]
 
-    def canonical(self, label: str) -> str | None:
-        """Return the name to write for a resolved label, or ``None`` when it does not resolve.
-
-        This is the record's current API name (a retired record keeps its last
-        name), unless that name would resolve to a different number; then the label
-        keeps its own spelling so the written row still identifies the same class.
-        """
+    def resolve(self, label: str) -> tuple[LabelResolution, str | None]:
+        """Resolve the registry entry and the spelling that keeps the row assigned to its number."""
         entry = self.identify(label)
         if entry is None or isinstance(entry, AmbiguousLabel):
-            return None
-        return entry.api.name if self.identify(entry.api.name) is entry else label
+            return entry, None
+        name = entry.api.name
+        # A retired name may now belong to another active class.
+        return entry, name if name == label or self.identify(name) is entry else label
+
+    def canonical(self, label: str) -> str | None:
+        """Return the name to write for a resolved label, or None when it does not resolve."""
+        return self.resolve(label)[1]
 
 
 def _sharing_a_name(records: Iterable[ApiClass]) -> str:

@@ -8,6 +8,12 @@ This replaces the live-stack recovery and managed dataset implementation, flow a
 4. For the managed dataset cycle, initialize ordered CVAT and CSV sources, edit a winning image and class expectation, then update into a new directory. Check preserved reviewed rows, changed job statuses, source ties, registry rename/retirement and atomic output. Preview the publication, stage a review task using `errors.csv`, publish, simulate a lost response and check out the finalized version. Verify it without network or cached images. [Managed cases](../tests/managed) · [Live review cases](../tests/integration/test_managed_review.py) · [Update cycles](../tests/integration/test_managed_cycles.py)
 5. Run `prek run --stage pre-push --all-files` for the CPU checks. Exercise live behavior using the [stand guide](agents/kept-session.md). Check a changed release payload with `bash scripts/check_wheel.sh`. [Dated evidence reports](evidence) record earlier exercises.
 
+## Testing a contract change before publication
+
+With the sibling checkouts synced, run `../detection-dataset-contract/scripts/paired python -m pytest --ignore=tests/integration` from cveta2. Use the same launcher before `cveta2` to exercise a command. The launcher selects the unpublished contract for that invocation.
+
+Run `uv run --locked python scripts/check_workflow.py` from detection-dataset-contract for the cross-project handoff. This exercises the managed preview, CY inventory selection, conversion, cache reuse and fixed scoring with local images and simulated services. The [four-file upload case](../tests/bundle/test_upload.py) separately checks the older publication layout. Once the contract release is available, raise the minimum dependency, refresh the lock and repeat from the installed wheels before publishing cveta2.
+
 ## Earlier plans
 
 - [Restore live-stack testing](superpowers/plans/2026-11-30-live-stack-recovery.md) → [ADR 0027](adr/0027-verify-in-owned-live-sessions.md).

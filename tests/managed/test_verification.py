@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 import yaml
 from botocore.exceptions import ClientError, NoCredentialsError
+from detection_dataset_contract import classify_inventory, read_published_csv, validate_bundle_version
 from PIL import Image
 
 from cveta2 import CSV_COLUMNS, ManagedDataset
@@ -155,6 +156,26 @@ def test_preview_checks_current_draft_and_stages_the_reviewed_classes(
     assert "classes" not in yaml.safe_load((result.preview_directory / "dataset.yaml").read_bytes())
     assert ManagedDataset.open(result.preview_directory).verify().ready
     assert (directory / "dataset.csv").read_bytes() == original
+
+
+def test_managed_preview_meets_the_training_reader_contract(draft: tuple[Path, list[str]], tmp_path: Path) -> None:
+    directory, _ = draft
+    result = ManagedDataset.open(directory).verify(for_publish=True, output=tmp_path / "review")
+    preview = result.preview_directory
+    assert preview is not None, result.blockers
+    names = [path.relative_to(preview).as_posix() for path in preview.rglob("*") if path.is_file()]
+    inventory = classify_inventory(names)
+    assert inventory == "managed_v2"
+    validate_bundle_version(
+        yaml.safe_load((preview / "dataset.yaml").read_bytes()),
+        inventory=inventory,
+        snapshot=yaml.safe_load((preview / "snapshot.yaml").read_bytes()),
+        names=names,
+    )
+    captured = read_published_csv((preview / "dataset.csv").read_bytes())
+    assert [(row.label, row.split, row.box) for row in captured.rows] == [
+        ("Кромка", split, (0, 3, 20, 20)) for split in ("train", "val")
+    ]
 
 
 def test_publication_accepts_readable_jpeg_header_without_pixels(draft: tuple[Path, list[str]]) -> None:

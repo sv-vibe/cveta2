@@ -13,6 +13,7 @@ class names of the registry it has just refreshed.
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cveta2.domain.managed.registry import AmbiguousLabel, LabelResolver
@@ -20,11 +21,11 @@ from cveta2.domain.verification.cells import is_missing
 from cveta2.domain.verification.models import Issue
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
     import pandas as pd
 
-    from cveta2.domain.managed.registry import ClassExpectation, SavedClasses
+    from cveta2.domain.managed.registry import ClassExpectation, LabelResolution, SavedClasses
 
 FORBIDDEN_CLASS = "forbidden_class"
 AMBIGUOUS_CLASS = "ambiguous_class"
@@ -48,12 +49,39 @@ def _boxes(frame: pd.DataFrame) -> Iterator[tuple[int, str]]:
             yield position, label
 
 
-def label_findings(frame: pd.DataFrame, classes: SavedClasses) -> tuple[Issue, ...]:
-    """Locate every box of an ``is_empty: true`` class and every box whose label does not resolve."""
+@dataclass(frozen=True)
+class LabelAssessment:
+    """One resolution of the original labels shared by quarantine, renaming and coverage."""
+
+    findings: tuple[Issue, ...]
+    renames: dict[int, str]
+    numbers: dict[int, int]
+
+    def missing(self, classes: SavedClasses, surviving: Iterable[int]) -> tuple[Issue, ...]:
+        """Count required classes after row and whole-image rejections, using original positions."""
+        present = {self.numbers[i] for i in surviving if i in self.numbers}
+        return tuple(
+            Issue(
+                code=MISSING_CLASS,
+                message=f"classes.yaml requires {_describe(entry)} (is_empty: false), "
+                "but no valid box of it remains for publication.",
+            )
+            for entry in classes.classes
+            if not entry.is_empty and entry.api.number not in present
+        )
+
+
+def assess_labels(frame: pd.DataFrame, classes: SavedClasses) -> LabelAssessment:
+    """Look up each distinct spelling once and retain the evidence for every occurrence."""
     resolver = LabelResolver(classes)
+    entries: dict[str, tuple[LabelResolution, str | None]] = {}
     issues: list[Issue] = []
+    renames: dict[int, str] = {}
+    numbers: dict[int, int] = {}
     for position, label in _boxes(frame):
-        entry = resolver.identify(label)
+        if label not in entries:
+            entries[label] = resolver.resolve(label)
+        entry, name = entries[label]
         if entry is None:
             issues.append(
                 Issue(
@@ -74,7 +102,12 @@ def label_findings(frame: pd.DataFrame, classes: SavedClasses) -> tuple[Issue, .
                     columns=_LABEL,
                 )
             )
-        elif entry.is_empty:
+        else:
+            numbers[position] = entry.api.number
+            if name is not None and label != name:
+                renames[position] = name
+            if not entry.is_empty:
+                continue
             issues.append(
                 Issue(
                     code=FORBIDDEN_CLASS,
@@ -84,24 +117,17 @@ def label_findings(frame: pd.DataFrame, classes: SavedClasses) -> tuple[Issue, .
                     columns=_LABEL,
                 )
             )
-    return tuple(issues)
+    return LabelAssessment(tuple(issues), renames, numbers)
 
 
-def _renames(frame: pd.DataFrame, classes: SavedClasses) -> Iterator[tuple[int, str, ClassExpectation, str]]:
-    """Yield the position, label, class and current name of each box whose label is not that name yet."""
-    resolver = LabelResolver(classes)
-    for position, label in _boxes(frame):
-        entry = resolver.identify(label)
-        if entry is None or isinstance(entry, AmbiguousLabel):
-            continue
-        canonical = resolver.canonical(label)
-        if canonical is not None and canonical != label:
-            yield position, label, entry, canonical
+def label_findings(frame: pd.DataFrame, classes: SavedClasses) -> tuple[Issue, ...]:
+    """Locate every forbidden, ambiguous and unknown class in the input."""
+    return assess_labels(frame, classes).findings
 
 
 def canonical_labels(frame: pd.DataFrame, classes: SavedClasses) -> dict[int, str]:
-    """Return the positions of boxes whose label is to be written as the class's current name."""
-    return {position: canonical for position, _, _, canonical in _renames(frame, classes)}
+    """Return original row positions where publication will rewrite the label."""
+    return assess_labels(frame, classes).renames
 
 
 def relabelled(frame: pd.DataFrame, labels: dict[int, str]) -> pd.DataFrame:
@@ -122,31 +148,18 @@ def rewrite_labels(frame: pd.DataFrame, classes: SavedClasses) -> tuple[pd.DataF
     itself when no label changes. The report has one line per registry number and
     former label, in registry and label order.
     """
-    renames = list(_renames(frame, classes))
-    if not renames:
+    labels = assess_labels(frame, classes)
+    if not labels.renames:
         return frame, ()
-    counts = Counter((entry.api.number, label, canonical) for _, label, entry, canonical in renames)
+    originals = frame["instance_label"].tolist()
+    counts = Counter((labels.numbers[position], originals[position], name) for position, name in labels.renames.items())
     report = tuple(
         f"#{number} label {label!r} → {canonical!r} in {count} {'box' if count == 1 else 'boxes'}"
         for (number, label, canonical), count in sorted(counts.items())
     )
-    return relabelled(frame, {position: canonical for position, _, _, canonical in renames}), report
+    return relabelled(frame, labels.renames), report
 
 
 def missing_classes(rows: pd.DataFrame, classes: SavedClasses) -> tuple[Issue, ...]:
-    """Report each ``is_empty: false`` class without a box among the publishable rows."""
-    resolver = LabelResolver(classes)
-    present = {
-        entry.api.number
-        for _, label in _boxes(rows)
-        if (entry := resolver.identify(label)) is not None and not isinstance(entry, AmbiguousLabel)
-    }
-    return tuple(
-        Issue(
-            code=MISSING_CLASS,
-            message=f"classes.yaml requires {_describe(entry)} (is_empty: false), "
-            "but no valid box of it remains for publication.",
-        )
-        for entry in classes.classes
-        if not entry.is_empty and entry.api.number not in present
-    )
+    """Report each required class without a surviving box."""
+    return assess_labels(rows, classes).missing(classes, range(len(rows)))

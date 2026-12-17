@@ -1,11 +1,12 @@
 """Validation, image quarantine and deterministic cleanup orchestration."""
 
-from collections import defaultdict
-from typing import TYPE_CHECKING, cast
+from collections.abc import Sequence
+from typing import cast
 
 import pandas as pd
+from detection_dataset_contract import geometry, verification
 
-from cveta2.domain.verification.cells import is_missing, nonnegative_id, number
+from cveta2.domain.verification.cells import number
 from cveta2.domain.verification.geometry import find_class_conflicts, find_duplicates
 from cveta2.domain.verification.models import (
     DatasetInputError,
@@ -24,283 +25,6 @@ from cveta2.domain.verification.schema import (
     schema_issues,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-
-def _group_rows(frame: pd.DataFrame) -> tuple[list[tuple[int, ...]], list[Issue]]:
-    groups: dict[tuple[str, int | None], list[int]] = defaultdict(list)
-    scope_states: dict[str, set[bool]] = defaultdict(set)
-    tasks: Sequence[object] = frame["task_id"].tolist() if "task_id" in frame else [None] * len(frame)
-    for position, (name, task) in enumerate(zip(frame["image_name"], tasks, strict=True)):
-        # Unidentifiable rows cannot be joined to a known image by guesswork.
-        key = name if isinstance(name, str) and name else f"\x00unidentified:{position}"
-        task_id = nonnegative_id(task) if number(task) is not None else None
-        groups[key, task_id].append(position)
-        scope_states[key].add(task_id is not None)
-    mixed = sum(len(states) > 1 for states in scope_states.values())
-    issues = []
-    if mixed:
-        issues.append(
-            Issue(
-                code="unscoped_task",
-                severity="warning",
-                columns=("task_id",),
-                message=(f"{mixed} image(s) mix task IDs and missing IDs; unscoped rows stay separate."),
-            )
-        )
-    return [tuple(rows) for rows in groups.values()], issues
-
-
-def _kind(label: object, shape: object) -> str:
-    if shape == "deleted":
-        return "deleted"
-    return "none" if is_missing(label) else "box"
-
-
-# Keep the independent ownership checks together to report every conflicting endpoint.
-def _identity_issues(  # noqa: C901
-    frame: pd.DataFrame,
-    groups: list[tuple[int, ...]],
-    profile: Profile,
-    inspection: MediaInspection,
-) -> list[Issue]:
-    issues: list[Issue] = []
-    # Values used in consistency checks have already passed individual schema checks.
-    positions_to_group = {position: index for index, rows in enumerate(groups) for position in rows}
-    columns = ("image_name", "image_path", "split", "instance_label", "instance_shape")
-    name_paths: dict[object, tuple[str, int]] = {}
-    name_splits: dict[object, tuple[object, int]] = {}
-    paths: dict[str, tuple[str, int]] = {}
-    kinds: dict[int, tuple[str, int]] = {}
-
-    def conflict(code: str, positions: tuple[int, int], column: str, message: str) -> None:
-        for position, other in (positions, positions[::-1]):
-            issues.append(
-                Issue(
-                    code=code,
-                    message=message,
-                    row_position=position,
-                    columns=(column,),
-                    related_rows=(other,),
-                )
-            )
-
-    facts = {fact.row_position: fact for fact in inspection.rows}
-    for raw in frame.reindex(columns=columns).itertuples(index=True, name=None):
-        position, name, _image_path, split, label, shape = raw
-        pos = int(position)
-        image_name = cast("str", name)
-        group = positions_to_group[pos]
-        kind = _kind(label, None if is_missing(shape) else shape)
-        previous_kind = kinds.setdefault(group, (kind, pos))
-        if previous_kind[0] != kind:
-            conflict(
-                "mixed_image_kinds",
-                (previous_kind[1], pos),
-                "instance_label",
-                "The image/task mixes annotations, empty-image or deleted records.",
-            )
-        fact = facts.get(pos)
-        resolved = fact.canonical_path if fact is not None else None
-        if fact is not None:
-            issues.extend(issue for issue in fact.issues if not issue.code.startswith("media_"))
-        # cveta2 historical tasks may carry different assignments; training
-        # ownership is global.
-        owner_key: object = image_name if profile == "clearml-yolo" else group
-        if resolved is not None:
-            name_path = name_paths.setdefault(owner_key, (resolved, pos))
-            if name_path[0] != resolved:
-                conflict(
-                    "path_conflict",
-                    (name_path[1], pos),
-                    "image_path",
-                    "One image has conflicting local paths.",
-                )
-        if not is_missing(split):
-            name_split = name_splits.setdefault(owner_key, (split, pos))
-            if name_split[0] != split:
-                conflict(
-                    "split_conflict",
-                    (name_split[1], pos),
-                    "split",
-                    "One image belongs to multiple splits.",
-                )
-        if resolved is not None:
-            path_owner = paths.setdefault(resolved, (image_name, pos))
-            if path_owner[0] != image_name:
-                conflict(
-                    "path_conflict",
-                    (path_owner[1], pos),
-                    "image_path",
-                    "One canonical image path belongs to multiple image names.",
-                )
-    return issues
-
-
-def _dimension_issues(
-    frame: pd.DataFrame,
-    groups: list[tuple[int, ...]],
-    sizes: dict[int, tuple[int, int]],
-) -> list[Issue]:
-    """Constrain bounds with every supplied dimension, even unpaired axes."""
-    issues: list[Issue] = []
-    for group in groups:
-        for axis, columns in enumerate((("image_width", "width"), ("image_height", "height"))):
-            owner: tuple[float, int] | None = None
-            for position in group:
-                values = [
-                    parsed
-                    for column in columns
-                    if column in frame and (parsed := number(frame.loc[position, column])) is not None
-                ]
-                if not values:
-                    continue
-                if len(set(values)) > 1:
-                    issues.append(
-                        Issue(
-                            code="dimension_conflict",
-                            row_position=position,
-                            columns=columns,
-                            message=("Alternative declarations of the same image dimension disagree."),
-                        )
-                    )
-                if owner is None:
-                    owner = (values[0], position)
-                elif owner[0] != values[0]:
-                    for current, other in ((position, owner[1]), (owner[1], position)):
-                        issues.append(
-                            Issue(
-                                code="dimension_conflict",
-                                row_position=current,
-                                columns=columns,
-                                related_rows=(other,),
-                                message=("Rows for the image declare different dimensions."),
-                            )
-                        )
-                measured = sizes.get(position)
-                if measured is not None and any(value != measured[axis] for value in values):
-                    issues.append(
-                        Issue(
-                            code="image_dimension_mismatch",
-                            row_position=position,
-                            columns=columns,
-                            message=(f"Declared image dimension disagrees with measured size {measured}."),
-                        )
-                    )
-    return issues
-
-
-# One pass reconciles both declared axes and measured bounds without coercing cells.
-def _bounds_issues(  # noqa: C901, PLR0912
-    frame: pd.DataFrame,
-    groups: list[tuple[int, ...]],
-    sizes: dict[int, tuple[int, int]],
-    profile: Profile,
-) -> tuple[list[Issue], bool, bool, dict[int, tuple[float, float]]]:
-    issues = _dimension_issues(frame, groups, sizes) if profile == "clearml-yolo" else []
-    effective_sizes: dict[int, tuple[float, float]] = {}
-    positions_to_group = {position: index for index, rows in enumerate(groups) for position in rows}
-    owners: dict[int, tuple[tuple[float, float], int]] = {}
-    columns = (
-        *BOX_COLUMNS,
-        "instance_label",
-        "instance_shape",
-        "image_width",
-        "image_height",
-        "width",
-        "height",
-        "rotation",
-    )
-    checked = False
-    unchecked = 0
-    rotated = 0
-    for values in frame.reindex(columns=columns).itertuples(index=True, name=None):
-        position, x1, y1, x2, y2, label, shape, iw, ih, width, height, rotation = values
-        pos = int(position)
-        if not is_missing(shape) and shape == "deleted":
-            continue
-        dimensions: list[tuple[float, float]] = []
-        for w, h in ((iw, ih), (width, height)):
-            parsed_w, parsed_h = number(w), number(h)
-            if parsed_w is not None and parsed_h is not None:
-                dimensions.append((parsed_w, parsed_h))
-        if profile == "cveta2" and len(set(dimensions)) > 1:
-            issues.append(
-                Issue(
-                    code="dimension_conflict",
-                    row_position=pos,
-                    message="The supplied dimension column pairs disagree.",
-                )
-            )
-        declared = dimensions[0] if dimensions else None
-        if profile == "cveta2" and declared is not None:
-            owner = owners.setdefault(positions_to_group[pos], (declared, pos))
-            if owner[0] != declared:
-                for current, other in ((pos, owner[1]), (owner[1], pos)):
-                    issues.append(
-                        Issue(
-                            code="dimension_conflict",
-                            row_position=current,
-                            related_rows=(other,),
-                            message="Image/task dimensions disagree.",
-                        )
-                    )
-        measured = sizes.get(pos)
-        if profile == "cveta2" and measured is not None and any(d != measured for d in dimensions):
-            issues.append(
-                Issue(
-                    code="image_dimension_mismatch",
-                    row_position=pos,
-                    message=(f"Declared image dimensions disagree with measured size {measured}."),
-                )
-            )
-        effective = measured if measured is not None else declared
-        if is_missing(label):
-            continue
-        if number(rotation) not in (None, 0):
-            rotated += 1
-        if effective is None:
-            unchecked += 1
-            continue
-        effective_sizes[pos] = effective
-        checked = True
-        coords = (number(x1), number(y1), number(x2), number(y2))
-        if all(value is not None for value in coords):
-            left, top, right, bottom = cast("tuple[float, float, float, float]", coords)
-            if left < 0 or top < 0 or right > effective[0] or bottom > effective[1]:
-                issues.append(
-                    Issue(
-                        code="out_of_bounds",
-                        row_position=pos,
-                        columns=tuple(BOX_COLUMNS),
-                        message=(
-                            f"Box extends outside image bounds 0..{effective[0]:g} "
-                            f"x "
-                            f"0..{effective[1]:g}; image/task is rejected."
-                        ),
-                    )
-                )
-    if unchecked:
-        issues.append(
-            Issue(
-                code="bounds_unchecked",
-                severity="warning",
-                message=f"Upper image bounds unavailable for {unchecked} box(es); "
-                "supply dimensions or enable image inspection.",
-            )
-        )
-    if rotated:
-        issues.append(
-            Issue(
-                code="rotation_ignored",
-                severity="warning",
-                columns=("rotation",),
-                message=(f"IoU uses stored axis-aligned coordinates for {rotated} rotated box(es)."),
-            )
-        )
-    return issues, checked, bool(unchecked), effective_sizes
-
 
 def _repair_bounds(
     frame: pd.DataFrame,
@@ -309,13 +33,15 @@ def _repair_bounds(
     sizes: dict[int, tuple[float, float]],
 ) -> dict[int, Issue]:
     """Apply eligible repairs to a private positional frame."""
+    candidates = {
+        issue.row_position for issue in issues if issue.code == "out_of_bounds" and issue.row_position is not None
+    }
+    if not candidates:
+        return {}
     blocked, _ = _quarantine(
         groups,
         [issue for issue in issues if issue.code not in {"negative_coordinate", "out_of_bounds"}],
     )
-    candidates = {
-        issue.row_position for issue in issues if issue.code == "out_of_bounds" and issue.row_position is not None
-    }
     repairs: dict[int, Issue] = {}
     converted_columns: set[str] = set()
     for position in sorted(candidates - blocked):
@@ -353,22 +79,12 @@ def _repair_bounds(
     return repairs
 
 
-def _class_groups(frame: pd.DataFrame, groups: list[tuple[int, ...]]) -> list[tuple[int, ...]]:
-    """Partition images by their accepted label values, without class remapping."""
-    result: list[tuple[int, ...]] = []
-    for group in groups:
-        classes: dict[object, list[int]] = defaultdict(list)
-        for position in group:
-            label = frame.loc[position, "instance_label"]
-            classes[None if is_missing(label) else label].append(position)
-        result.extend(tuple(rows) for rows in classes.values())
-    return result
-
-
 def _quarantine(groups: list[tuple[int, ...]], issues: list[Issue]) -> tuple[set[int], list[Issue]]:
     directly_broken = {i.row_position for i in issues if i.severity == "error" and i.row_position is not None}
     rejected: set[int] = set()
     additions: list[Issue] = []
+    if not directly_broken:
+        return rejected, additions
     for group in groups:
         triggers = tuple(position for position in group if position in directly_broken)
         if not triggers:
@@ -444,8 +160,7 @@ def _finish(  # noqa: PLR0913, PLR0917
     )
 
 
-# Ordering is policy: schema, identity, bounds, quarantine, then retained duplicates.
-def validate_dataframe(  # noqa: C901, PLR0912, PLR0915
+def validate_dataframe(
     frame: pd.DataFrame,
     *,
     profile: Profile = "cveta2",
@@ -461,10 +176,6 @@ def validate_dataframe(  # noqa: C901, PLR0912, PLR0915
     """
     if profile not in ("cveta2", "clearml-yolo"):
         raise DatasetInputError(f"Unknown validation profile: {profile!r}")
-    selected = options or ValidationOptions()
-    working = frame.reset_index(drop=True).copy(deep=True)
-    checked = ["schema"]
-    skipped: list[str] = []
     if not frame.columns.is_unique or any(not isinstance(c, str) or not c for c in frame.columns):
         issues = [
             Issue(
@@ -477,14 +188,57 @@ def validate_dataframe(  # noqa: C901, PLR0912, PLR0915
             profile,
             issues,
             set(range(len(frame))),
-            checked,
-            skipped,
+            ["schema"],
+            [],
             structural=True,
         )
+    findings = schema_issues(frame, profile, allow_empty_split=allow_empty_split)
+    return _validate_rows(frame, profile, findings, options or ValidationOptions(), inspection)
+
+
+class DraftValidation:
+    """Hold the original and derived field checks for one managed verification."""
+
+    def __init__(self, frame: pd.DataFrame, *, renames: dict[int, str], paths: Sequence[str] | None = None) -> None:
+        """Capture the input once before sharing its evidence across checks."""
+        self._source = frame.copy()
+        if paths is None:
+            # Offline verification does not require the image cache to be mounted.
+            paths = [f"/.cveta2-external/{position}" for position in range(len(frame))]
+        source, self._working, training = verification.managed_fields(self._source, renames=renames, paths=paths)
+        self.fields = tuple(Issue.model_validate(finding, from_attributes=True) for finding in source)
+        self._training = tuple(Issue.model_validate(finding, from_attributes=True) for finding in training)
+        self.structural = any(issue.row_position is None for issue in self.fields)
+
+    def projected_rows(self, positions: tuple[int, ...]) -> pd.DataFrame:
+        """Return selected rows with canonical labels and the original coordinates."""
+        return self._working.iloc[list(positions)].copy()
+
+    def source(self) -> ValidationResult:
+        """Verify source history using task-scoped image identity."""
+        return _validate_rows(self._source, "cveta2", list(self.fields), ValidationOptions(), None)
+
+    def training(self, inspection: MediaInspection | None = None) -> ValidationResult:
+        """Check the derived rows with global image ownership and optional measured bounds."""
+        if self.structural:
+            return self.source()
+        options = ValidationOptions(check_images=inspection is not None, emit_warnings=False)
+        return _validate_rows(self._working, "clearml-yolo", list(self._training), options, inspection)
+
+
+# Ordering is policy: schema, identity, bounds, quarantine, then retained duplicates.
+def _validate_rows(  # noqa: C901, PLR0912, PLR0915
+    frame: pd.DataFrame,
+    profile: Profile,
+    issues: list[Issue],
+    selected: ValidationOptions,
+    inspection: MediaInspection | None,
+) -> ValidationResult:
+    working = frame.reset_index(drop=True)
     if profile == "clearml-yolo":
-        working = working.loc[:, [column for column in CLEARML_COLUMNS if column in working]]
-    field_issues = schema_issues(working, profile, allow_empty_split=allow_empty_split)
-    issues = field_issues.copy()
+        working = working.loc[:, [column for column in CLEARML_COLUMNS if column in working]].copy()
+    checked = ["schema"]
+    skipped: list[str] = []
     extras = sorted(set(frame.columns) - set(KNOWN_COLUMNS))
     if extras and profile == "cveta2":
         issues.append(
@@ -514,21 +268,27 @@ def validate_dataframe(  # noqa: C901, PLR0912, PLR0915
             )
         )
         return _finish(frame, profile, issues, set(), checked, skipped)
-    groups, grouping_issues = _group_rows(working)
-    issues.extend(grouping_issues)
+    groups, grouping_issues = geometry.group_rows(working)
+    issues.extend(Issue.model_validate(finding, from_attributes=True) for finding in grouping_issues)
     initially_rejected, _ = _quarantine(
         groups,
         [issue for issue in issues if profile != "clearml-yolo" or issue.code != "negative_coordinate"],
     )
-    eligible_groups = [group for group in groups if group[0] not in initially_rejected]
-    eligible = working.drop(index=list(initially_rejected))
-    issues.extend(_identity_issues(eligible, eligible_groups, profile, inspection or MediaInspection()))
+    eligible_groups = (
+        [group for group in groups if group[0] not in initially_rejected] if initially_rejected else groups
+    )
+    eligible = working.drop(index=list(initially_rejected)) if initially_rejected else working
+    facts = {fact.row_position: fact for fact in (inspection or MediaInspection()).rows}
+    paths = {i: fact.canonical_path for i, fact in facts.items() if fact.canonical_path is not None}
+    identity = geometry.identity_issues(eligible, eligible_groups, profile, paths)
+    issues.extend(Issue.model_validate(finding, from_attributes=True) for finding in identity)
     checked.append("image_identity")
     sizes: dict[int, tuple[int, int]] = {}
-    if selected.check_images:
-        facts = {fact.row_position: fact for fact in (inspection or MediaInspection()).rows}
-        for position in eligible.index:
-            fact = facts.get(int(position))
+    for position in eligible.index:
+        fact = facts.get(int(position))
+        if fact is not None:
+            issues.extend(issue for issue in fact.issues if not issue.code.startswith("media_"))
+        if selected.check_images:
             if fact is None:
                 issues.append(
                     Issue(
@@ -541,11 +301,12 @@ def validate_dataframe(  # noqa: C901, PLR0912, PLR0915
                 if fact.size is not None:
                     sizes[int(position)] = fact.size
                 issues.extend(issue for issue in fact.issues if issue.code.startswith("media_"))
+    if selected.check_images:
         checked.append("image_files")
     else:
         skipped.append("image_files")
-    bounds, did_check, did_skip, effective_sizes = _bounds_issues(eligible, eligible_groups, sizes, profile)
-    issues.extend(bounds)
+    bounds, did_check, did_skip, effective_sizes = geometry.bounds_issues(eligible, eligible_groups, sizes, profile)
+    issues.extend(Issue.model_validate(finding, from_attributes=True) for finding in bounds)
     if did_check:
         checked.append("upper_image_bounds")
     if did_skip:
@@ -554,30 +315,28 @@ def validate_dataframe(  # noqa: C901, PLR0912, PLR0915
     if profile == "clearml-yolo":
         repairs = _repair_bounds(working, groups, issues, effective_sizes)
         if repairs:
-            # Revalidate the final coordinates, replacing deferred negative-
-            # coordinate failures.
-            issues = schema_issues(working, profile, allow_empty_split=allow_empty_split) + [
+            # clip_training_box checks the changed coordinates and their geometry.
+            # No unrelated field or row can change during this repair.
+            issues = [
                 issue
-                for issue in issues[len(field_issues) :]
-                if not (issue.code == "out_of_bounds" and issue.row_position in repairs)
+                for issue in issues
+                if issue.row_position not in repairs or issue.code not in {"negative_coordinate", "out_of_bounds"}
             ]
-        rejected, _ = _quarantine(groups, issues)
-        conflict_groups = [group for group in groups if group[0] not in rejected]
-        issues.extend(
-            find_class_conflicts(
-                working.drop(index=list(rejected)),
-                conflict_groups,
-                iou_threshold=selected.iou_threshold,
-            )
-        )
-        checked.append("class_conflicts")
     rejected, quarantine_issues = _quarantine(groups, issues)
-    issues.extend(quarantine_issues)
-    retained_groups = [group for group in groups if group[0] not in rejected]
-    duplicate_frame = working.drop(index=list(rejected))
+    retained_groups = [group for group in groups if len(group) > 1 and group[0] not in rejected]
     if profile == "clearml-yolo":
-        retained_groups = _class_groups(duplicate_frame, retained_groups)
-        duplicate_frame = duplicate_frame.loc[:, list(required_columns(profile))]
+        conflicts = find_class_conflicts(working, retained_groups, iou_threshold=selected.iou_threshold)
+        if conflicts:
+            issues.extend(conflicts)
+            # Only eligible, previously unevaluated images can have conflicts.
+            conflict_rows, extra_issues = _quarantine(retained_groups, conflicts)
+            rejected.update(conflict_rows)
+            quarantine_issues.extend(extra_issues)
+            retained_groups = [group for group in retained_groups if group[0] not in conflict_rows]
+        checked.append("class_conflicts")
+        retained_groups = geometry.class_groups(working, retained_groups)
+    issues.extend(quarantine_issues)
+    duplicate_frame = working.loc[:, list(required_columns(profile))] if profile == "clearml-yolo" else working
     duplicate_issues = find_duplicates(duplicate_frame, retained_groups, iou_threshold=selected.iou_threshold)
     issues.extend(duplicate_issues)
     rejected.update(

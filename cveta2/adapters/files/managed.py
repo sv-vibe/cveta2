@@ -6,19 +6,16 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from detection_dataset_contract import ContractError
+from detection_dataset_contract.inventory import ROOT_FILES, archive_task_id, managed_paths
+
 from cveta2.adapters.files.managed_archives import (
-    PARTITION_ARCHIVES,
-    RAW_ARCHIVE,
-    ROOT_FILES,
-    archive_member_name,
-    archive_task_id,
     read_extended_csv,
     read_managed_csv,
     read_payload_bytes,
 )
 from cveta2.adapters.files.managed_yaml import parse_classes, parse_metadata, parse_snapshot
 from cveta2.application.ports.managed_progress import silent_phase
-from cveta2.domain.managed.merge import source_archive
 from cveta2.domain.managed.metadata import ManagedDatasetError
 from cveta2.domain.managed.snapshot import ObservedProject
 from cveta2.domain.managed.verification import ManagedVerificationResult, verify_annotations
@@ -101,24 +98,16 @@ def read_generation(directory: Path, *, phase: Phase = nullcontext) -> ManagedPa
 def payload_paths(snapshot: FetchSnapshot) -> tuple[str, ...]:
     """Return the allowed relative payload paths in snapshot order."""
     archives = snapshot.extended.archives
-    selected = set(archives)
-    if len(archives) != len(selected):
-        raise ManagedDatasetError("snapshot.yaml: duplicate path in extended.archives.")
-    for relative in archives:
-        archive_member_name(relative)
-    originals = {path for path in selected if path.startswith("extended/sources/")}
-    if originals and originals != {source_archive(i) for i in range(len(snapshot.sources))}:
-        raise ManagedDatasetError("snapshot.yaml: source archives must correspond to the entire source inventory.")
-    missing = [relative for relative in PARTITION_ARCHIVES if relative not in selected]
-    if missing:
-        raise ManagedDatasetError(f"snapshot.yaml: missing required partition archive {', '.join(missing)}.")
-    if (RAW_ARCHIVE in selected) != snapshot.extended.raw:
-        raise ManagedDatasetError(
-            "snapshot.yaml: extended.raw and the declaration of extended/raw.csv.tar.gz disagree."
+    try:
+        paths = managed_paths(
+            archives,
+            source_count=len(snapshot.sources),
+            raw=snapshot.extended.raw,
+            save_tasks=snapshot.extended.save_tasks,
         )
+    except ContractError as error:
+        raise ManagedDatasetError(str(error)) from error
     tasks = {task_id for relative in archives if (task_id := archive_task_id(relative)) is not None}
-    if tasks and not snapshot.extended.save_tasks:
-        raise ManagedDatasetError("snapshot.yaml: per-task archives require extended.save_tasks.")
     readable = {
         str(task.task_id)
         for source in snapshot.sources
@@ -128,7 +117,7 @@ def payload_paths(snapshot: FetchSnapshot) -> tuple[str, ...]:
     }
     if tasks - readable:
         raise ManagedDatasetError("snapshot.yaml: a per-task archive refers to an unknown or unread CVAT task.")
-    return (*ROOT_FILES, *archives)
+    return paths
 
 
 def _check_archives(directory: Path, snapshot: FetchSnapshot, phase: CountedPhase) -> tuple[list[str], int]:
@@ -152,13 +141,19 @@ def _check_archives(directory: Path, snapshot: FetchSnapshot, phase: CountedPhas
     return blockers, count
 
 
-def verify_version(directory: Path, *, phase: CountedPhase = silent_phase) -> ManagedVerificationResult:
+def verify_version(
+    directory: Path, *, phase: CountedPhase = silent_phase, expected: tuple[FetchSnapshot, SavedClasses] | None = None
+) -> ManagedVerificationResult:
     """Check one local managed version against its recorded fetch evidence."""
     with phase("Проверка управляемого датасета"):
         try:
             payload = read_managed(directory, phase=phase)
         except ManagedDatasetError as error:
             return ManagedVerificationResult(blockers=(str(error),))
+        if expected is not None and (payload.snapshot, payload.classes) != expected:
+            return ManagedVerificationResult(
+                blockers=("The fetch snapshot or classes.yaml changed during preview. Run the verification again.",)
+            )
         blockers, count = _check_archives(directory, payload.snapshot, phase)
         with phase("Проверка аннотаций, классов и снимка источников"):
             if [source.identity for source in payload.definition.sources] != [

@@ -5,11 +5,22 @@ from pathlib import Path
 from typing import Literal
 
 import pandas as pd
+from detection_dataset_contract.findings import Profile
 from pydantic import BaseModel, ConfigDict, Field
 
 from cveta2.domain.errors import Cveta2Error
 
-type Profile = Literal["cveta2", "clearml-yolo"]
+__all__ = [
+    "REPAIR_CODES",
+    "DatasetInputError",
+    "DatasetWarning",
+    "Issue",
+    "MediaInspection",
+    "MediaRowFact",
+    "Profile",
+    "ValidationOptions",
+    "ValidationResult",
+]
 
 # Issue codes that propose a repair instead of rejecting the row.
 REPAIR_CODES = frozenset({"bbox_clipped", "class_canonicalized"})

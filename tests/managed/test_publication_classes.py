@@ -10,10 +10,12 @@ import json
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
 import yaml
+from detection_dataset_contract import verification
 
 from cveta2 import CSV_COLUMNS
 from cveta2.adapters.files.managed import verify_version
@@ -24,8 +26,10 @@ from cveta2.application.ports.managed_progress import silent_phase
 from cveta2.application.ports.managed_publication import PublicationServices, PublishServices
 from cveta2.application.use_cases.managed_publication import preview_publication, publish_dataset
 from cveta2.domain.managed.publication import ManagedPublicationError, MediaLookup, PublicationMedia
+from cveta2.domain.managed.publication_validation import validate_annotations
+from cveta2.domain.managed.registry import LabelResolver
 from cveta2.domain.verification.models import MediaInspection, MediaRowFact
-from tests.managed.layout import save_classes, save_fetch
+from tests.managed.layout import load_classes, save_classes, save_entries, save_fetch
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -311,3 +315,50 @@ def test_offline_verify_and_publication_count_the_same_surviving_boxes(
     assert local == published
     assert [name for name in missing if any(name in message for message in local)] == missing
     assert len(local) == len(missing)
+
+
+def test_publication_checks_the_final_label_and_reports_the_original_csv_row(tmp_path: Path) -> None:
+    directory = _draft(
+        tmp_path / "draft",
+        [
+            _row("rejected.jpg", "train", "unknown", _ONLY_CAR),
+            _row("train.jpg", "train", "car", _ONLY_CAR),
+            _row("val.jpg", "val"),
+        ],
+    )
+    entries = load_classes(directory)
+    entries[0]["api"]["name"] = "background"
+    entries[0]["old_names"] = ["car"]
+    save_entries(directory, entries)
+
+    preview = _preview(directory)
+
+    assert not preview.ready
+    assert any("CSV row 3" in reason and "reserved" in reason for reason in preview.blockers)
+    assert _publish(directory) == []
+
+
+@pytest.mark.parametrize("offline", [True, False])
+def test_each_draft_check_resolves_repeated_labels_and_checks_source_fields_once(
+    tmp_path: Path, *, offline: bool
+) -> None:
+    directory = _draft(
+        tmp_path / "draft",
+        [_row("train.jpg", "train", "car", (-2, 2, 12, 12)), _row("val.jpg", "val", "car", _ONLY_CAR)],
+    )
+    draft = read_publication_draft(directory)
+    with (
+        patch.object(verification, "schema_issues", wraps=verification.schema_issues) as schema,
+        patch.object(LabelResolver, "identify", autospec=True, side_effect=LabelResolver.identify) as resolve,
+    ):
+        if offline:
+            findings = verify_version(directory).findings
+            assert not any(issue.code == "missing_class" for issue in findings)
+        else:
+            validation = validate_annotations(draft, _inspect(directory, draft, ()))
+            assert validation.clean_row_positions == (0, 1)
+            assert validation.clean.iloc[0]["bbox_x_tl"] == "0"
+
+    schema.assert_called_once()
+    assert schema.call_args.args[1] == "cveta2"
+    resolve.assert_called_once()

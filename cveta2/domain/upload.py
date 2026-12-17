@@ -2,17 +2,19 @@
 
 import hashlib
 import json
-import math
 from collections.abc import Iterable, Sequence
 from urllib.parse import urlsplit, urlunsplit
 
 import pandas as pd
+from detection_dataset_contract import BOX_COLUMNS, operations
 from pydantic import BaseModel
 
 from cveta2.domain.errors import Cveta2Error
 from cveta2.domain.storage import CloudStorageInfo
 
 MANIFEST_SCHEMA_VERSION = 3
+BBOX_COLUMNS = BOX_COLUMNS
+upload_annotation_mask = operations.upload_annotation_mask
 
 
 class UploadInProgressError(Cveta2Error):
@@ -54,40 +56,19 @@ class UploadManifest(BaseModel):
         )
 
 
-BBOX_COLUMNS = ("bbox_x_tl", "bbox_y_tl", "bbox_x_br", "bbox_y_br")
-
-
-def upload_annotation_mask(annotations: pd.DataFrame) -> pd.Series:
-    """Select labelled, nondeleted rows without changing values or row identity."""
-    if "instance_label" not in annotations:
-        return pd.Series(data=False, index=annotations.index)
-    labelled = annotations["instance_label"].notna() & annotations["instance_label"].astype(str).str.strip().ne("")
-    if "instance_shape" in annotations:
-        labelled &= annotations["instance_shape"].ne("deleted")
-    return labelled
-
-
-def validate_upload_boxes(annotations: pd.DataFrame) -> None:
+def validate_upload_boxes(annotations: pd.DataFrame) -> pd.Series:
     """Reject incomplete labelled boxes before any upload side effect."""
-    if annotations.empty or "instance_label" not in annotations:
-        return
     labelled = upload_annotation_mask(annotations)
-    missing = [column for column in BBOX_COLUMNS if column not in annotations]
-    invalid = (
-        labelled.copy()
-        if missing
-        else labelled
-        & ~annotations[list(BBOX_COLUMNS)]
-        .apply(pd.to_numeric, errors="coerce")
-        .map(lambda value: pd.notna(value) and math.isfinite(float(value)))
-        .all(axis=1)
-    )
+    if not labelled.any():
+        return labelled
+    invalid = operations.invalid_upload_boxes(annotations, labelled)
     if invalid.any():
         details = ", ".join(
             f"строка {index!s}, изображение {row.get('image_name', '?')!r}"
             for index, row in annotations.loc[invalid].iterrows()
         )
         raise Cveta2Error(f"Неполный или некорректный bbox: {details}. Загрузка не начата.")
+    return labelled
 
 
 def compute_fingerprint(  # noqa: PLR0913

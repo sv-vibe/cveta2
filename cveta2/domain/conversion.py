@@ -1,53 +1,35 @@
 """Pure conversion transforms, external-value validation, and output formatting."""
 
 import json
-import math
+from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple
 
 import pandas as pd
 import yaml
+from detection_dataset_contract import SPLITS, formats
+from detection_dataset_contract.operations import export_issues
 from loguru import logger
 
 from cveta2.domain.errors import Cveta2Error
 from cveta2.domain.models import CSV_COLUMNS
 from cveta2.domain.output import preview_names
 
+# Existing Python callers import the coordinate types and transforms from this module.
+PixelBox = formats.PixelBox
+YoloBox = formats.YoloBox
+CocoBox = formats.CocoBox
+_pixel_to_yolo = formats.pixel_to_yolo
+_yolo_to_pixel = formats.yolo_to_pixel
+_pixel_to_coco = formats.pixel_to_coco
+
 _IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".webp")
 _EMPTY_ATTRIBUTES = json.dumps({}, ensure_ascii=False)
-_YOLO_BOX_FIELDS = 5
 _YOLO_CONF_FIELDS = 6
 
 
 class UnreadableLabelError(Cveta2Error):
     """A YOLO label file exists but cannot be read or decoded as UTF-8."""
-
-
-class PixelBox(NamedTuple):
-    """Pixel-coordinate bounding box (top-left, bottom-right)."""
-
-    x_tl: float
-    y_tl: float
-    x_br: float
-    y_br: float
-
-
-class YoloBox(NamedTuple):
-    """YOLO normalized bounding box (center x, center y, width, height)."""
-
-    xc: float
-    yc: float
-    w: float
-    h: float
-
-
-class CocoBox(NamedTuple):
-    """COCO bounding box (top-left x, top-left y, width, height) in pixels."""
-
-    x: float
-    y: float
-    w: float
-    h: float
 
 
 def _require_positive_dimensions(img_w: int, img_h: int, image_name: str) -> None:
@@ -59,29 +41,6 @@ def _require_positive_dimensions(img_w: int, img_h: int, image_name: str) -> Non
         )
 
 
-def _pixel_to_yolo(box: PixelBox, img_w: int, img_h: int) -> YoloBox:
-    """Convert pixel bbox (top-left, bottom-right) to YOLO normalized (xc, yc, w, h)."""
-    xc = ((box.x_tl + box.x_br) / 2.0) / img_w
-    yc = ((box.y_tl + box.y_br) / 2.0) / img_h
-    w = (box.x_br - box.x_tl) / img_w
-    h = (box.y_br - box.y_tl) / img_h
-    return YoloBox(xc, yc, w, h)
-
-
-def _yolo_to_pixel(box: YoloBox, img_w: int, img_h: int) -> PixelBox:
-    """Convert YOLO normalized (xc, yc, w, h) to pixel bbox (x_tl, y_tl, x_br, y_br)."""
-    x_tl = (box.xc - box.w / 2) * img_w
-    y_tl = (box.yc - box.h / 2) * img_h
-    x_br = (box.xc + box.w / 2) * img_w
-    y_br = (box.yc + box.h / 2) * img_h
-    return PixelBox(x_tl, y_tl, x_br, y_br)
-
-
-def _pixel_to_coco(box: PixelBox) -> CocoBox:
-    """Convert pixel bbox (top-left, bottom-right) to COCO (x, y, w, h)."""
-    return CocoBox(box.x_tl, box.y_tl, box.x_br - box.x_tl, box.y_br - box.y_tl)
-
-
 def _validate_splits(df: pd.DataFrame) -> None:
     """Raise ``Cveta2Error`` if any images have no split value."""
     missing_split = df[df["split"].isna() | (df["split"] == "")]
@@ -91,7 +50,7 @@ def _validate_splits(df: pd.DataFrame) -> None:
             f"Ошибка: у {len(bad_images)} изображений не задан split. Примеры: {preview_names(bad_images)}"
         )
 
-    unsupported = df[~df["split"].isin(["train", "val", "test"])]
+    unsupported = df[~df["split"].isin(SPLITS)]
     if not unsupported.empty:
         values = sorted(str(value) for value in unsupported["split"].unique())
         names = sorted(str(value) for value in unsupported["image_name"].unique())
@@ -100,53 +59,22 @@ def _validate_splits(df: pd.DataFrame) -> None:
 
 def _validate_export_rows(df: pd.DataFrame, csv_path: Path) -> None:
     """Validate external row values before creating or pruning output."""
-    boxes = df[df["instance_shape"] == "box"]
-    required = {"image_width", "image_height"}
-    if not boxes.empty:
-        required |= {
-            "instance_label",
-            "bbox_x_tl",
-            "bbox_y_tl",
-            "bbox_x_br",
-            "bbox_y_br",
-        }
-    missing = required - set(df.columns)
-    if missing:
-        raise Cveta2Error(f"Ошибка: в {csv_path} отсутствуют столбцы: {sorted(missing)}")
-    for _, row in df.iterrows():
-        name = row["image_name"]
-        if (
-            not isinstance(name, str)
-            or not name
-            or Path(name).name != name
-            or name in {".", ".."}
-            or "\\" in name
-            or "\x00" in name
-        ):
-            raise Cveta2Error(f"Ошибка: некорректное имя изображения в {csv_path}: {name!r}")
-        try:
-            dimensions = [float(row[column]) for column in ("image_width", "image_height")]
-        except (ValueError, TypeError) as exc:
-            raise Cveta2Error(f"Ошибка: некорректный размер {name!r} в {csv_path}") from exc
-        if any(not math.isfinite(value) or value <= 0 or not value.is_integer() for value in dimensions):
-            raise Cveta2Error(
-                f"Ошибка: некорректный размер {name!r} ({dimensions[0]:g}x{dimensions[1]:g}) в {csv_path}"
-            )
-        if row["instance_shape"] == "box":
-            _validate_export_box(row, csv_path)
-
-
-def _validate_export_box(row: pd.Series, csv_path: Path) -> None:
-    """Reject incomplete or nonfinite external box values."""
-    name = row["image_name"]
-    if not isinstance(row["instance_label"], str) or not row["instance_label"]:
-        raise Cveta2Error(f"Ошибка: не задан класс {name!r} в {csv_path}")
-    try:
-        coords = [float(row[column]) for column in ("bbox_x_tl", "bbox_y_tl", "bbox_x_br", "bbox_y_br")]
-    except (ValueError, TypeError) as exc:
-        raise Cveta2Error(f"Ошибка: некорректный bbox {name!r} в {csv_path}") from exc
-    if any(not math.isfinite(value) for value in coords) or coords[2] <= coords[0] or coords[3] <= coords[1]:
-        raise Cveta2Error(f"Ошибка: некорректный bbox {name!r} в {csv_path}")
+    for issue in export_issues(df):
+        if issue.row_position is None:
+            raise Cveta2Error(f"Ошибка: в {csv_path} отсутствуют столбцы: {list(issue.columns)}")
+        name = df["image_name"].iloc[issue.row_position]
+        reason = {
+            "invalid_image_name": "некорректное имя изображения",
+            "invalid_dimension": "некорректный размер",
+            "invalid_label": "не задан класс",
+            "invalid_bbox": "некорректный bbox",
+        }[issue.code]
+        dimensions = ""
+        if issue.code == "invalid_dimension":
+            row = df.iloc[issue.row_position]
+            with suppress(TypeError, ValueError):
+                dimensions = f" ({float(row.image_width):g}x{float(row.image_height):g})"
+        raise Cveta2Error(f"Ошибка: {reason} {name!r}{dimensions} в {csv_path}")
 
 
 class ExportContext(NamedTuple):
@@ -250,15 +178,7 @@ def _parse_label_text(text: str, path: Path) -> list[list[float]]:
             continue
         try:
             fields = [float(part) for part in parts]
-            valid = (
-                len(fields) >= _YOLO_BOX_FIELDS
-                and all(math.isfinite(value) for value in fields)
-                and fields[0] >= 0
-                and fields[0].is_integer()
-                and all(0 <= value <= 1 for value in fields[1:3])
-                and all(0 < value <= 1 for value in fields[3:5])
-                and (len(fields) < _YOLO_CONF_FIELDS or 0 <= fields[5] <= 1)
-            )
+            valid = formats.detection_fields(fields)
         except ValueError:
             valid = False
         if not valid:
@@ -351,29 +271,6 @@ def _label_path_for_image(img_path: Path) -> Path:
     return img_path.with_suffix(".txt")
 
 
-def _clip_to_image(box: PixelBox, img_w: int, img_h: int) -> PixelBox:
-    """Clamp every corner of *box* into ``[0, img_w] x [0, img_h]``."""
-    return PixelBox(
-        min(max(box.x_tl, 0.0), img_w),
-        min(max(box.y_tl, 0.0), img_h),
-        min(max(box.x_br, 0.0), img_w),
-        min(max(box.y_br, 0.0), img_h),
-    )
-
-
-def _fit_to_image(box: PixelBox, img_w: int, img_h: int) -> PixelBox | None:
-    """Clip *box* to the image, or return ``None`` when it is then under 1 px wide or high.
-
-    A side is measured rounded to two decimals, the precision of CSV
-    coordinates, so a 1 px box at fractional coordinates is not lost to
-    floating-point error.
-    """
-    clipped = _clip_to_image(box, img_w, img_h)
-    if round(clipped.x_br - clipped.x_tl, 2) < 1 or round(clipped.y_br - clipped.y_tl, 2) < 1:
-        return None
-    return clipped
-
-
 class YoloLabels(NamedTuple):
     """One image's YOLO label text and how many of its boxes were changed or left out."""
 
@@ -401,7 +298,7 @@ def yolo_label_text(group: pd.DataFrame, label_map: dict[str, int], name_s: str)
             float(row["bbox_x_br"]),
             float(row["bbox_y_br"]),
         )
-        box = _fit_to_image(original, img_w, img_h)
+        box = formats.fit_to_image(original, img_w, img_h)
         if box is None:
             dropped += 1
             continue
@@ -417,7 +314,7 @@ def yolo_dataset_text(output_dir: Path, splits: list[str], label_map: dict[str, 
     """Format ultralytics metadata from a resolved output root and split values."""
     names_dict = {v: k for k, v in label_map.items()}
     yaml_data: dict[str, object] = {"path": str(output_dir)}
-    for split_name in ("train", "val", "test"):
+    for split_name in SPLITS:
         if split_name in splits:
             yaml_data[split_name] = f"images/{split_name}"
     yaml_data["names"] = names_dict
@@ -470,7 +367,7 @@ def coco_split_data(split_df: pd.DataFrame, label_map: dict[str, int]) -> CocoSp
             float(row["bbox_x_br"]),
             float(row["bbox_y_br"]),
         )
-        box = _fit_to_image(original, *image_sizes[name_s])
+        box = formats.fit_to_image(original, *image_sizes[name_s])
         if box is None:
             dropped[name_s] = dropped.get(name_s, 0) + 1
             continue

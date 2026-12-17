@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from cveta2.domain.managed.classes import label_findings, missing_classes
-from cveta2.domain.managed.publication_validation import publishable_rows
+from cveta2.domain.managed.classes import assess_labels
+from cveta2.domain.managed.publication_validation import publishable_positions
 from cveta2.domain.managed.snapshot import ObservedProject
 from cveta2.domain.verification.cells import is_missing, nonnegative_id
 from cveta2.domain.verification.models import Issue
-from cveta2.domain.verification.validation import validate_dataframe
+from cveta2.domain.verification.validation import DraftValidation
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -85,7 +85,9 @@ def _published_row_findings(frame: pd.DataFrame) -> list[Issue]:
 
 def verify_annotations(frame: pd.DataFrame, classes: SavedClasses, snapshot: FetchSnapshot) -> tuple[Issue, ...]:
     """Validate complete annotation rows using only the captured payload and its saved classes."""
-    structure = validate_dataframe(frame)
+    labels = assess_labels(frame, classes)
+    checked = DraftValidation(frame, renames=labels.renames)
+    structure = checked.source()
     findings = [
         Issue(code="unknown_columns", message="Extra CSV columns were preserved.", severity="warning")
         if finding.code == "unknown_columns"
@@ -93,10 +95,10 @@ def verify_annotations(frame: pd.DataFrame, classes: SavedClasses, snapshot: Fet
         for finding in structure.issues
     ]
     findings.extend(_published_row_findings(frame))
-    findings.extend(label_findings(frame, classes))
+    findings.extend(labels.findings)
     findings.extend(_inventory_findings(frame, snapshot))
     # Count required classes on the rows publication would keep; the findings above
     # are reported as they are and do not decide which rows survive.
-    if not structure.structural_errors and (survivors := publishable_rows(frame, classes)) is not None:
-        findings.extend(missing_classes(survivors, classes))
+    if not structure.structural_errors and (survivors := publishable_positions(frame, checked, labels)) is not None:
+        findings.extend(labels.missing(classes, survivors))
     return tuple(findings)

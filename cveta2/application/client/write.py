@@ -13,7 +13,7 @@ from cveta2.application.client.upload_mapping import (
     build_upload_shapes,
 )
 from cveta2.application.ports.dtos import LabelPatch, UploadTaskSpec
-from cveta2.domain.upload import upload_annotation_mask, validate_upload_boxes
+from cveta2.domain.upload import validate_upload_boxes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -166,8 +166,7 @@ class _WriteMixin(_ClientBase):
 
         """
         api = self._require_api("upload_task_annotations")
-        validate_upload_boxes(annotations_df)
-        annotations_df = annotations_df[upload_annotation_mask(annotations_df)]
+        annotations_df = annotations_df[validate_upload_boxes(annotations_df)]
         if annotations_df.empty:
             logger.info(f"Нет аннотаций для загрузки в задачу {task_id}")
             return 0
