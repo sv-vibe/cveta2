@@ -16,7 +16,7 @@ from cveta2.domain.verification.models import ValidationOptions, ValidationResul
 from cveta2.interfaces.commands.interactive.bundle import collect_decisions
 from cveta2.interfaces.commands.verification_report import VerificationReport, verification_report
 from cveta2.interfaces.datasets import prepare_dataset, upload_dataset, verify
-from cveta2.interfaces.diagnostics import validation_diagnostic
+from cveta2.interfaces.diagnostics import command_diagnostic
 
 
 def configure_verify(parser: argparse.ArgumentParser) -> None:
@@ -256,7 +256,7 @@ def run_verify(args: argparse.Namespace) -> None:
         logger.info("Проверка отменена.")
         raise SystemExit(1) from None
     except (Cveta2Error, ValidationError, OSError) as error:
-        detail = validation_diagnostic(error) if isinstance(error, ValidationError) else str(error)
+        detail = command_diagnostic(error)
         logger.info(f"Ошибка проверки: {detail}")
         raise SystemExit(2) from error
 

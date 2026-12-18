@@ -80,6 +80,27 @@ def s3_operation(operation: str, bucket: str, prefix: str) -> Iterator[None]:
         raise
 
 
+def s3_failure_code(error: Exception) -> str:
+    """Group SDK wrappers by the underlying S3 response when available."""
+    cause = error if isinstance(error, ClientError) else error.__cause__ or error
+    if isinstance(error, S3UploadFailedError) and error.__context__ is not None and error.__cause__ is None:
+        cause = error.__context__
+    if isinstance(cause, ClientError):
+        return str(cause.response.get("Error", {}).get("Code") or "ClientError")
+    return type(cause).__name__
+
+
+def s3_hint(code: str) -> str:
+    """Suggest a check without echoing any credential values."""
+    return {
+        "AccessDenied": "Проверьте права на эту операцию для указанного бакета и префикса.",
+        "NoCredentialsError": "Проверьте профиль AWS и переменные окружения с помощью cveta2 doctor.",
+        "NoSuchBucket": "Проверьте имя бакета и адрес хранилища S3.",
+        "NoSuchKey": "Проверьте префикс и имя объекта в S3.",
+        "ExpiredToken": "Обновите временные учётные данные AWS.",
+    }.get(code, "")
+
+
 @contextmanager
 def s3_failures_as_errors() -> Iterator[None]:
     """Report an S3 failure as a :class:`Cveta2Error` caused by the original."""
@@ -87,4 +108,6 @@ def s3_failures_as_errors() -> Iterator[None]:
         yield
     except S3_FAILURES as error:
         context = _context_of(error) or "операция S3"
-        raise Cveta2Error(f"Ошибка S3 ({context}): {error}") from error
+        hint = s3_hint(s3_failure_code(error))
+        message = f"Ошибка S3 ({context}): {error}"
+        raise Cveta2Error(f"{message}\n{hint}" if hint else message) from error

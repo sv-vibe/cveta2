@@ -52,7 +52,7 @@ from cveta2.interfaces.commands.verification import (
     run_verify,
 )
 from cveta2.interfaces.commands.whats_new import configure_whats_new, run_whats_new
-from cveta2.interfaces.diagnostics import validation_diagnostic
+from cveta2.interfaces.diagnostics import command_diagnostic
 from cveta2.interfaces.managed_progress import command_progress
 
 if TYPE_CHECKING:
@@ -270,11 +270,7 @@ class CliApp:
             with cli_external_failures(), command_progress() if args.command == "dataset" else nullcontext():
                 handler(args)
         except (Cveta2Error, ValidationError, OSError) as error:
-            if isinstance(error, Cveta2Error):
-                sys.exit(str(error))
-            if isinstance(error, OSError):
-                sys.exit(f"Ошибка ввода-вывода: {type(error).__name__}: {error}")
-            sys.exit(validation_diagnostic(error))
+            sys.exit(command_diagnostic(error))
 
     def run(self, argv: list[str] | None = None) -> None:
         """Run the CLI with the given arguments."""

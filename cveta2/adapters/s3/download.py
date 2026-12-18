@@ -18,7 +18,7 @@ from botocore.exceptions import ClientError
 from loguru import logger
 
 from cveta2.adapters.execution.concurrency import Workers, run_concurrent
-from cveta2.adapters.execution.retry import network_retry
+from cveta2.adapters.execution.retry import batch_retry_messages, network_retry
 from cveta2.adapters.files.materialization import _confined_destination
 from cveta2.adapters.files.shared import ensure_shared_dir, replace_shared_bytes
 from cveta2.adapters.s3.errors import s3_operation
@@ -29,6 +29,7 @@ from cveta2.adapters.s3.utils import (
     _should_retry_s3,
     list_s3_objects,
     make_s3_client,
+    report_transfer_failures,
     run_s3_transfers,
     s3_get_bytes,
 )
@@ -619,23 +620,26 @@ def _download_image_batch(  # noqa: PLR0913, PLR0917
     ready: "Callable[[Transfer], bool] | None" = None,
 ) -> list[str]:
     """Count successes/body/write failures and return missing names in order."""
-    outcomes = run_concurrent(
-        transfers,
-        lambda transfer: _download_image(s3_client, bucket, transfer, save, ready),
-        max_workers=Workers.s3,
-        catch=(_ImageTransferError,),
-        desc=_PROJECT_STORAGE_PROGRESS.desc,
-        unit=_PROJECT_STORAGE_PROGRESS.unit,
-    )
+    with batch_retry_messages():
+        outcomes = run_concurrent(
+            transfers,
+            lambda transfer: _download_image(s3_client, bucket, transfer, save, ready),
+            max_workers=Workers.s3,
+            catch=(_ImageTransferError,),
+            desc=_PROJECT_STORAGE_PROGRESS.desc,
+            unit=_PROJECT_STORAGE_PROGRESS.unit,
+        )
+    failures: list[tuple[str, Exception]] = []
     missing: list[str] = []
     for transfer, outcome in zip(transfers, outcomes, strict=True):
         if isinstance(outcome, _ImageTransferError):
             stats.failed += 1
-            logger.error(f"Не удалось загрузить {transfer.name} (key={transfer.key}): {outcome}")
+            failures.append((f"{transfer.name} (key={transfer.key})", outcome))
         elif outcome is False:
             missing.append(transfer.name)
         else:
             stats.downloaded += 1
+    report_transfer_failures(failures)
     return missing
 
 
