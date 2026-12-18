@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.35.2 (2026-12-18)
+
+### Bug Fixes
+
+- **cli**: Bound repetitive S3 diagnostics and suggest recovery steps
+  ([`9084143`](https://github.com/sv-vibe/cveta2/commit/90841431c0c52d1ad50feffc0c7767727c8c1eb9))
+
+
 ## v0.35.1 (2026-12-17)
 
 ### Bug Fixes
