@@ -8,8 +8,10 @@ provably never applied).
 """
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
+from threading import Lock
 from typing import Final
 
 from loguru import logger
@@ -78,6 +80,32 @@ def _backoff(retry_state: RetryCallState) -> float:
     return jittered(retry_state)
 
 
+_RETRY_EXAMPLES = 3
+_MAX_DETAIL = 180
+_BATCH_RETRY: ContextVar[Callable[[], bool] | None] = ContextVar("batch_retry", default=None)
+
+
+@contextmanager
+def batch_retry_messages() -> Iterator[None]:
+    """Share a warning limit across the worker contexts of one transfer batch."""
+    retries = 0
+    lock = Lock()
+
+    def visible() -> bool:
+        nonlocal retries
+        with lock:
+            retries += 1
+            return retries <= _RETRY_EXAMPLES
+
+    token = _BATCH_RETRY.set(visible)
+    try:
+        yield
+    finally:
+        _BATCH_RETRY.reset(token)
+        if retries > _RETRY_EXAMPLES:
+            logger.warning(f"Повторных попыток: {retries}. Показаны первые {_RETRY_EXAMPLES}.")
+
+
 def _log_retry(
     label: str,
     retry_state: RetryCallState,
@@ -87,7 +115,13 @@ def _log_retry(
     exc = retry_state.outcome.exception() if retry_state.outcome else None
     detail = describe(exc) if describe is not None and exc is not None else repr(exc)
     wait = float(retry_state.next_action.sleep) if retry_state.next_action else 0.0
-    logger.warning(
+    visible = _BATCH_RETRY.get()
+    log = logger.warning if visible is None or visible() else logger.trace
+    if visible is not None:
+        detail = " ".join(detail.split())
+        if len(detail) > _MAX_DETAIL:
+            detail = detail[: _MAX_DETAIL - 1] + "…"
+    log(
         f"{label}: попытка cveta2 {retry_state.attempt_number}/{RetryPolicy.attempts} "
         f"не удалась; повтор через {wait:.2f} с: {detail}"
     )

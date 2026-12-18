@@ -1,5 +1,6 @@
 """Shared S3 utilities used by both image_downloader and image_uploader."""
 
+from collections import Counter
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Final
 
@@ -20,7 +21,8 @@ from botocore.exceptions import (
 from loguru import logger
 
 from cveta2.adapters.execution.concurrency import Workers, run_concurrent
-from cveta2.adapters.execution.retry import network_retry
+from cveta2.adapters.execution.retry import batch_retry_messages, network_retry
+from cveta2.adapters.s3.errors import s3_failure_code, s3_hint
 from cveta2.domain.paths import (
     _key_prefix_dir,
     strip_key_prefix,
@@ -58,6 +60,42 @@ S3_TRANSFER_ERRORS: "Final" = (
 _RETRYABLE_S3_CODES: "Final" = frozenset({"SlowDown", "RequestTimeout", "RequestTimeTooSkewed", "InternalError", "503"})
 
 
+_FAILURE_LIMIT = 5
+_MAX_EXAMPLE = 160
+
+
+def _example(text: str) -> str:
+    line = " ".join(text.split())
+    return line if len(line) <= _MAX_EXAMPLE else line[:100] + "…" + line[-59:]
+
+
+def report_transfer_failures(failures: "Sequence[tuple[str, Exception]]") -> None:
+    """Show small batches in full or one example per common cause."""
+    examples: dict[str, str] = {}
+    counts: Counter[str] = Counter()
+    grouped = len(failures) > _FAILURE_LIMIT
+    for name, error in failures:
+        logger.opt(exception=error).trace(f"Трассировка ошибки для {name}")
+        code = s3_failure_code(error)
+        counts[code] += 1
+        if grouped and code in examples:
+            continue
+        message = f"Не удалось загрузить {_example(name)}: {_example(str(error)) or _example(code)}"
+        if counts[code] == 1 and (hint := s3_hint(code)):
+            message += f" {hint}"
+        if grouped:
+            examples[code] = message
+        else:
+            logger.error(message)
+    if grouped:
+        for code, count in counts.most_common(_FAILURE_LIMIT):
+            logger.error(f"{_example(code)} ({count}): {examples[code]}")
+        logger.error(
+            f"Всего ошибок передачи: {len(failures)}, причин: {len(counts)}. "
+            "Показаны примеры. Подробности по каждому файлу: LOGURU_LEVEL=TRACE."
+        )
+
+
 def run_s3_transfers[T](
     items: "Sequence[T]",
     transfer: "Callable[[T], None]",
@@ -70,28 +108,23 @@ def run_s3_transfers[T](
 
     This is the one fan-out both directions go through — uploads and
     downloads alike — so the worker count is read from the caller's runtime
-    context rather than threaded through every caller. One object's failure
-    is logged as one line naming it and its error, with the traceback at
-    trace level, and counted; the rest of the batch still runs.
+    context rather than threaded through every caller.
     """
-    outcomes = run_concurrent(
-        items,
-        transfer,
-        max_workers=Workers.s3,
-        catch=S3_TRANSFER_ERRORS,
-        desc=desc,
-        unit=unit,
-    )
+    with batch_retry_messages():
+        outcomes = run_concurrent(
+            items,
+            transfer,
+            max_workers=Workers.s3,
+            catch=S3_TRANSFER_ERRORS,
+            desc=desc,
+            unit=unit,
+        )
     failures = [
-        (item, outcome) for item, outcome in zip(items, outcomes, strict=True) if isinstance(outcome, Exception)
+        (describe(item), outcome)
+        for item, outcome in zip(items, outcomes, strict=True)
+        if isinstance(outcome, Exception)
     ]
-    for item, error in failures:
-        # One line per object: with credentials that may list but not read,
-        # every object fails, and a traceback each would bury the summary.
-        # The CLI keeps loguru's default sink, which shows DEBUG, so the
-        # traceback goes to TRACE (visible with LOGURU_LEVEL=TRACE).
-        logger.error(f"Не удалось загрузить {describe(item)}: {error}")
-        logger.opt(exception=error).trace(f"Трассировка ошибки для {describe(item)}")
+    report_transfer_failures(failures)
     return len(items) - len(failures), len(failures)
 
 

@@ -137,6 +137,7 @@ def test_s3_sync_reports_a_denied_listing_without_traceback(
         CliApp().run(["s3-sync", "-p", "Dataset"])
 
     assert_clean_s3_exit(exited, denied, "denied-bucket", "raw/frames")
+    assert "Проверьте права" in str(exited.value.code)
 
 
 def test_s3_sync_lets_a_defect_in_an_sdk_call_surface_unchanged(

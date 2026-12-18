@@ -682,3 +682,27 @@ def test_upload_counts_a_denied_object_as_failed_without_repeating_it(
         stats = S3Uploader().upload(storage, {"a.jpg": image}, {"a.jpg": "a.jpg"}, set())
         stubber.assert_no_pending_responses()
     assert (stats.uploaded, stats.failed) == (0, 1)
+
+
+@pytest.mark.usefixtures("_listing_workers", "fast_retry_budget")
+def test_batch_limits_retries_and_reports_distinct_failures(capture_logs: list[str]) -> None:
+    from cveta2.adapters.s3.utils import s3_retry
+
+    configure_workers(s3=4, cvat=1)
+
+    @s3_retry
+    def transfer(name: str) -> None:
+        if name == "denied":
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+        raise TimeoutError("long\n" * 1000)
+
+    items = [str(i) for i in range(20)] + ["denied"]
+    assert run_s3_transfers(items, transfer, str, desc="d", unit="u") == (0, 21)
+    assert len(capture_logs) == 7
+    assert all("\n" not in message and len(message) < 300 for message in capture_logs)
+    assert "Повторных попыток: 40" in capture_logs[3]
+    assert "TimeoutError (20)" in capture_logs[4]
+    assert "AccessDenied (1)" in capture_logs[5]
+    assert "denied" in capture_logs[5]
+    assert "Всего ошибок передачи: 21" in capture_logs[6]
+    assert "LOGURU_LEVEL=TRACE" in capture_logs[6]
