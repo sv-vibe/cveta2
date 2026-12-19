@@ -23,6 +23,7 @@ class AnnotationScope:
 
     jobs: tuple[RawJob, ...]
     whole_task: bool = False
+    label_versions: dict[int, str] | None = None
 
     @property
     def name(self) -> str:

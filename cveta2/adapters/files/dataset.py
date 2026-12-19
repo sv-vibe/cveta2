@@ -3,6 +3,7 @@
 import os
 import stat
 from collections.abc import Sequence
+from itertools import chain
 from pathlib import Path
 
 import pandas as pd
@@ -13,14 +14,14 @@ from loguru import logger
 from cveta2.adapters.files.materialization import _confined_destination
 from cveta2.domain.baseline import IN_PROGRESS_CSV_NAME, SIBLING_CSV_NAMES
 from cveta2.domain.errors import Cveta2Error
-from cveta2.domain.models import CSV_COLUMNS, DeletedImage, ProjectAnnotations
+from cveta2.domain.models import DeletedImage, ProjectAnnotations
 from cveta2.domain.output import (
     _UTF8,
     CSV_LABELS,
     CSV_WRITE_OPTIONS,
     format_counts,
 )
-from cveta2.domain.partition import PartitionResult, in_progress_table
+from cveta2.domain.partition import PartitionResult, annotation_table, in_progress_table
 from cveta2.domain.paths import _canonical_frame_key, _local_name_from_key, build_s3_key, join_s3_key
 from cveta2.domain.storage import CloudStorageInfo
 
@@ -182,17 +183,14 @@ def log_saved_csv(df: pd.DataFrame, path: Path) -> None:
 
 def write_raw_csv(result: ProjectAnnotations, output_dir: Path) -> None:
     """Write raw.csv with all annotation and deleted rows, unpartitioned."""
-    rows = result.to_csv_rows()
-    deleted_rows = [d.to_csv_row() for d in result.deleted_images]
     output_dir.mkdir(parents=True, exist_ok=True)
-    raw_df = pd.DataFrame(rows + deleted_rows, columns=list(CSV_COLUMNS))
+    raw_df = annotation_table(chain(result.annotations, result.deleted_images))
     save_csv(raw_df, output_dir / "raw.csv")
 
 
 def _write_deleted_csv(deleted_images: Sequence[DeletedImage], output_dir: Path) -> None:
     """Write deleted.csv with full CSV columns (empty frame when no rows)."""
-    deleted_rows = [img.to_csv_row() for img in deleted_images]
-    deleted_df = pd.DataFrame(deleted_rows, columns=list(CSV_COLUMNS))
+    deleted_df = annotation_table(deleted_images)
     save_csv(deleted_df, output_dir / "deleted.csv")
 
 
@@ -211,7 +209,7 @@ def write_partition_csvs(partition: PartitionResult, output_dir: Path) -> None:
 def write_dataset_and_deleted(result: ProjectAnnotations, output_dir: Path) -> None:
     """Write dataset.csv and deleted.csv from annotation result into *output_dir*."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    df = pd.DataFrame(result.to_csv_rows(), columns=list(CSV_COLUMNS))
+    df = annotation_table(result.annotations)
     save_csv(df, output_dir / "dataset.csv")
     _write_deleted_csv(result.deleted_images, output_dir)
 

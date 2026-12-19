@@ -5,11 +5,14 @@ converts opaque SDK objects into application-owned typed DTOs.
 """
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 from loguru import logger
 
 from cveta2.adapters.cvat.sdk_convert import (
+    annotations_from_dict,
     convert_annotations,
     convert_data_meta,
     convert_label,
@@ -42,7 +45,10 @@ from cveta2.domain.errors import CvatApiError
 from cveta2.domain.models import OrganizationInfo, ProjectInfo
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from cvat_sdk import Client as CvatSdkClient
+    from cvat_sdk.core.proxies.projects import Project
 
     from cveta2.application.ports.dtos import (
         LabelPatch,
@@ -58,7 +64,6 @@ if TYPE_CHECKING:
 
 from cvat_sdk.api_client.exceptions import (
     ApiAttributeError,
-    ApiTypeError,
 )
 from cvat_sdk.core.exceptions import BackgroundRequestException
 from cvat_sdk.core.helpers import get_paginated_collection
@@ -66,6 +71,21 @@ from cvat_sdk.core.proxies.annotations import AnnotationUpdateAction
 
 _DATA_CHECK_PERIOD = 5
 """Seconds between status checks during data processing."""
+
+
+_PROJECTS: "ContextVar[dict[tuple[SdkCvatApiAdapter, str | None, int], Project] | None]" = ContextVar(
+    "fetch_projects", default=None
+)
+
+
+@contextmanager
+def share_fetch_project() -> "Iterator[None]":
+    """Reuse only the SDK project handle while listing tasks and labels for one fetch."""
+    token = _PROJECTS.set({})
+    try:
+        yield
+    finally:
+        _PROJECTS.reset(token)
 
 
 class SdkCvatApiAdapter:
@@ -104,17 +124,26 @@ class SdkCvatApiAdapter:
         project = self.client.projects.retrieve(project_id)
         return ProjectInfo(id=project.id, name=project.name or "")
 
+    def _fetch_project(self, project_id: int) -> "Project":
+        projects = _PROJECTS.get()
+        if projects is None:
+            return self.client.projects.retrieve(project_id)
+        key = (self, self.client.organization_slug, project_id)
+        if key not in projects:
+            projects[key] = self.client.projects.retrieve(project_id)
+        return projects[key]
+
     @cvat_read
     def get_project_tasks(self, project_id: int) -> "list[TaskInfo]":
         """Return tasks belonging to a project."""
-        project = self.client.projects.retrieve(project_id)
+        project = self._fetch_project(project_id)
         tasks = project.get_tasks()
         return [convert_task(t) for t in tasks]
 
     @cvat_read
     def get_project_labels(self, project_id: int) -> "list[LabelInfo]":
         """Return label definitions for a project."""
-        project = self.client.projects.retrieve(project_id)
+        project = self._fetch_project(project_id)
         labels = project.get_labels()
         return [convert_label(lbl) for lbl in labels]
 
@@ -122,45 +151,45 @@ class SdkCvatApiAdapter:
     def get_task_data_meta(self, task_id: int) -> "RawDataMeta":
         """Return frame metadata and deleted frame IDs for a task."""
         tasks_api = self.client.api_client.tasks_api
-        try:
-            data_meta, _ = tasks_api.retrieve_data_meta(task_id)
+        data_meta, response = tasks_api.retrieve_data_meta(task_id, _parse_response=False)
+        if data_meta is not None:
             return convert_data_meta(data_meta)
-        except ApiTypeError as e:
-            if "chunks_updated_date" not in str(e):
-                raise
-            # CVAT SDK ≤2.7 expects `chunks_updated_date` to be a datetime,
-            # but CVAT server can return null for it, causing ApiTypeError
-            # during deserialization.  Work around by re-fetching the raw JSON
-            # and building RawDataMeta manually (skipping SDK parsing).
-            _, response = tasks_api.retrieve_data_meta(task_id, _parse_response=False)
-            body = response.read() if hasattr(response, "read") else getattr(response, "data", b"")
-            data = json.loads(body.decode("utf-8"))
-            return data_meta_from_dict(data)
+        return data_meta_from_dict(json.loads(response.read()))
 
     @cvat_read
     def get_task_annotations(self, task_id: int) -> "RawAnnotations":
         """Return shapes for a task."""
         tasks_api = self.client.api_client.tasks_api
-        labeled_data, _ = tasks_api.retrieve_annotations(task_id)
-        tracks = labeled_data.tracks or []
+        labeled_data, response = tasks_api.retrieve_annotations(task_id, _parse_response=False)
+        annotations = (
+            convert_annotations(labeled_data)
+            if labeled_data is not None
+            else annotations_from_dict(json.loads(response.read()))
+        )
+        tracks = annotations.track_label_ids
         if tracks:
             logger.warning(
                 f"Задача {task_id}: проигнорировано треков CVAT: {len(tracks)}; "
                 f"поддерживаются только отдельные rectangle и polygon shapes"
             )
-        return convert_annotations(labeled_data)
+        return annotations
 
     @cvat_read
     def get_job_annotations(self, job_id: int) -> "RawAnnotations":
         """Return the shapes of one job; CVAT numbers their frames within the task."""
-        labeled_data, _ = self.client.api_client.jobs_api.retrieve_annotations(job_id)
-        tracks = labeled_data.tracks or []
+        labeled_data, response = self.client.api_client.jobs_api.retrieve_annotations(job_id, _parse_response=False)
+        annotations = (
+            convert_annotations(labeled_data)
+            if labeled_data is not None
+            else annotations_from_dict(json.loads(response.read()))
+        )
+        tracks = annotations.track_label_ids
         if tracks:
             logger.warning(
                 f"Job {job_id}: проигнорировано треков CVAT: {len(tracks)}; "
                 f"поддерживаются только отдельные rectangle и polygon shapes"
             )
-        return convert_annotations(labeled_data)
+        return annotations
 
     @cvat_read
     def get_task_issues(self, task_id: int) -> list[RawIssue]:

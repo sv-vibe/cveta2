@@ -4,8 +4,8 @@ Each finished CVAT job's raw shapes are cached in
 ``~/.cache/cveta2/task_annotations/project_<id>/task_<id>/job_<id>.json``
 (``task.json`` when a task's jobs cannot be separated) and, when the project
 has an attached cloud storage, mirrored to S3 so all users share one cache.
-An entry is served only while the task's update time and every covered
-job's identity, stage, state and update time are unchanged. Ordinary S3
+Every covered job must match. A task timestamp change is allowed only for
+a verified change to unused labels on a shape entry. Ordinary S3
 cache errors disable the backend for the rest of the run. Mutation
 preflight can require strict invalidation instead.
 """
@@ -49,6 +49,14 @@ class CachedAnnotationsEntry(CachedEntryHeader):
     """One cache entry: the raw shapes of a job (or of a whole task)."""
 
     shapes: list[RawShape]
+    label_versions: dict[int, str] | None = None
+
+    def labels_match(self, current: dict[int, str]) -> bool:
+        """Check only labels used by this entry, including every shape attribute definition."""
+        previous = self.label_versions
+        return previous is not None and all(
+            key in previous and previous[key] == current.get(key) for key in {shape.label_id for shape in self.shapes}
+        )
 
 
 class CachedTaskMetaEntry(CachedEntryHeader):
@@ -71,7 +79,14 @@ def _legacy_name(task_id: int) -> str:
 
 
 def _parse_entry[Entry: CachedEntryHeader](  # noqa: PLR0913 - one validation for every entry kind
-    raw: bytes, model: type[Entry], task: TaskInfo, jobs: list[CachedJob], *, label: str, source: str
+    raw: bytes,
+    model: type[Entry],
+    task: TaskInfo,
+    jobs: list[CachedJob],
+    *,
+    label: str,
+    source: str,
+    label_versions: dict[int, str] | None = None,
 ) -> Entry | None:
     """Return the entry when it still describes the live task and jobs; log why not."""
     try:
@@ -82,7 +97,17 @@ def _parse_entry[Entry: CachedEntryHeader](  # noqa: PLR0913 - one validation fo
             f"({e.error_count()} ошибок) — данные будут загружены заново"
         )
         return None
-    reason = entry_mismatch(entry, task, jobs)
+    compatible = False
+    if (
+        isinstance(entry, CachedAnnotationsEntry)
+        and label_versions is not None
+        and entry.label_versions is not None
+        and entry.label_versions != label_versions
+    ):
+        if not entry.labels_match(label_versions):
+            return None
+        compatible = True
+    reason = entry_mismatch(entry, task, jobs, compatible_label_edit=compatible)
     if reason is not None:
         logger.info(f"{source}: запись {label} задачи {task.id} устарела: {reason} — данные будут загружены заново")
         return None
@@ -131,7 +156,7 @@ class S3CacheBackend:
     stores them under ``{key_prefix}/task_annotations/`` instead.  Any S3
     failure (except a plain missing key) disables the backend for the
     rest of the run.  A client that cannot be constructed leaves the
-    backend unavailable from the start: reads and writes are skipped, and
+    backend unavailable from the first S3 operation: reads and writes are skipped, and
     only a strict deletion reports the original failure.
     """
 
@@ -144,7 +169,9 @@ class S3CacheBackend:
         explicit_location: bool = False,
     ) -> None:
         """Store the S3 client, target bucket/prefix and layout mode."""
-        self._s3 = s3_client
+        self._client = s3_client
+        self._client_lock = threading.Lock()
+        self._endpoint: str | None = None
         self._bucket = bucket
         self._key_prefix = key_prefix
         self._explicit_location = explicit_location
@@ -159,6 +186,8 @@ class S3CacheBackend:
         cls,
         cs_info: CloudStorageInfo | None,
         task_cache_s3: str | None = None,
+        *,
+        lazy: bool = False,
     ) -> Self | None:
         """Build a backend from CVAT cloud storage info (None when absent).
 
@@ -176,37 +205,34 @@ class S3CacheBackend:
                 if cs_info is None:
                     return None
                 bucket = cs_info.bucket
-            endpoint_url = cs_info.endpoint_url if cs_info else ""
-            return cls._connect(endpoint_url or None, bucket, prefix, explicit_location=True)
-        if cs_info is None:
+        elif cs_info is not None:
+            bucket, prefix = cs_info.bucket, cs_info.prefix
+        else:
             return None
-        return cls._connect(cs_info.endpoint_url or None, cs_info.bucket, cs_info.prefix)
+        backend = cls(None, bucket, prefix, explicit_location=bool(task_cache_s3))
+        backend._endpoint = (cs_info.endpoint_url or None) if cs_info else None
+        backend._disabled = False
+        if not lazy:
+            backend._connect()
+        return backend
 
-    @classmethod
-    def _connect(
-        cls,
-        endpoint_url: str | None,
-        bucket: str,
-        key_prefix: str,
-        *,
-        explicit_location: bool = False,
-    ) -> Self:
-        """Build a backend, or an unavailable one when no client can be made."""
-        try:
-            client = make_s3_client(endpoint_url)
-        except BotoCoreError as e:
-            backend = cls(None, bucket, key_prefix, explicit_location=explicit_location)
-            backend._unavailable = e
-            backend._disable(e)
-            return backend
-        return cls(client, bucket, key_prefix, explicit_location=explicit_location)
+    def _connect(self) -> S3Client | None:
+        """Share one client across fetch workers, even on simultaneous local misses."""
+        with self._client_lock:
+            if self._client is None and not self._disabled:
+                try:
+                    self._client = make_s3_client(self._endpoint)
+                except BotoCoreError as error:
+                    self._unavailable = error
+                    self._disable(error)
+            return self._client
 
     def get(self, name: str) -> bytes | None:
         """Fetch the raw entry at relative *name*, or None on miss/failure."""
-        if self._disabled or self._s3 is None:
+        if self._disabled or (client := self._connect()) is None:
             return None
         try:
-            data = s3_get_bytes(self._s3, self._bucket, self._key(name))
+            data = s3_get_bytes(client, self._bucket, self._key(name))
         except ClientError as e:
             if _client_error_code(e) in _MISSING_KEY_CODES:
                 return None
@@ -219,10 +245,10 @@ class S3CacheBackend:
 
     def put(self, name: str, data: bytes) -> None:
         """Store the raw entry at relative *name* (best effort)."""
-        if self._disabled or self._s3 is None:
+        if self._disabled or (client := self._connect()) is None:
             return
         try:
-            _s3_put_bytes(self._s3, self._bucket, self._key(name), data)
+            _s3_put_bytes(client, self._bucket, self._key(name), data)
         except (ClientError, BotoCoreError, OSError) as e:
             self._disable(e)
 
@@ -233,10 +259,10 @@ class S3CacheBackend:
         once and stops further old-object deletes for the run; the mirror
         itself stays in use.
         """
-        if self._disabled or self._s3 is None or self._legacy_delete_failed:
+        if self._disabled or (client := self._connect()) is None or self._legacy_delete_failed:
             return
         try:
-            _s3_delete_object(self._s3, self._bucket, self._key(_legacy_name(task_id)))
+            _s3_delete_object(client, self._bucket, self._key(_legacy_name(task_id)))
         except (ClientError, BotoCoreError, OSError) as e:
             with self._legacy_lock:
                 first = not self._legacy_delete_failed
@@ -254,7 +280,8 @@ class S3CacheBackend:
         The listing asks for ``task_<id>/`` with the slash, so ``task_12``
         never matches the entries of ``task_123``.
         """
-        if self._s3 is None:
+        client = self._connect()
+        if client is None:
             if strict:
                 raise Cveta2Error(
                     f"Не удалось удалить S3-кэш задачи {task_id}: {self._unavailable}"
@@ -263,9 +290,9 @@ class S3CacheBackend:
         if self._disabled and not strict:
             return
         try:
-            keys = [key for key, _name in list_s3_objects(self._s3, self._bucket, self._key(f"task_{task_id}"))]
+            keys = [key for key, _name in list_s3_objects(client, self._bucket, self._key(f"task_{task_id}"))]
             for key in [*keys, self._key(_legacy_name(task_id))]:
-                _s3_delete_object(self._s3, self._bucket, key)
+                _s3_delete_object(client, self._bucket, key)
         except (ClientError, BotoCoreError, OSError) as e:
             if strict:
                 raise Cveta2Error(f"Не удалось удалить S3-кэш задачи {task_id}: {e}") from e
@@ -288,9 +315,8 @@ class TaskAnnotationCache:
     """Local (plus optional S3) cache of raw annotations per job.
 
     The fetch decides which jobs are cacheable; this class only stores and
-    validates entries. An entry is served only while it matches the live
-    task's ``updated_date`` and every covered job exactly, so an annotation,
-    label, stage or state change makes it a miss.
+    validates entries. Shape entries can survive changes to unused
+    project labels when all covered job revisions still match.
     """
 
     def __init__(self, local_dir: Path, s3: S3CacheBackend | None = None) -> None:
@@ -301,8 +327,13 @@ class TaskAnnotationCache:
 
     def get(self, task: TaskInfo, scope: AnnotationScope) -> RawAnnotations | None:
         """Return the cached shapes of *scope*, or None on miss."""
-        entry = self._read(task, scope.name, CachedAnnotationsEntry, _cached_jobs(scope.jobs))
-        return None if entry is None else RawAnnotations(shapes=entry.shapes)
+        entry = self._read(task, scope.name, CachedAnnotationsEntry, _cached_jobs(scope.jobs), scope.label_versions)
+        if entry is None:
+            return None
+        annotations = RawAnnotations(shapes=entry.shapes)
+        if entry.task_updated_date != task.updated_date or entry.label_versions != scope.label_versions:
+            self.put(task, scope, annotations)
+        return annotations
 
     def put(self, task: TaskInfo, scope: AnnotationScope, annotations: RawAnnotations) -> None:
         """Cache *scope*'s shapes; the first write of a task also drops its old S3 object."""
@@ -313,6 +344,7 @@ class TaskAnnotationCache:
             jobs=_cached_jobs(scope.jobs),
             cached_at=datetime.now(UTC).isoformat(),
             shapes=list(annotations.shapes),
+            label_versions=scope.label_versions,
         )
         self._write(task.id, scope.name, entry)
 
@@ -419,7 +451,12 @@ class TaskAnnotationCache:
         return removed
 
     def _read[Entry: CachedEntryHeader](
-        self, task: TaskInfo, label: str, model: type[Entry], jobs: list[CachedJob]
+        self,
+        task: TaskInfo,
+        label: str,
+        model: type[Entry],
+        jobs: list[CachedJob],
+        label_versions: dict[int, str] | None = None,
     ) -> Entry | None:
         """Read a valid entry locally, else from S3 with a local backfill.
 
@@ -435,7 +472,9 @@ class TaskAnnotationCache:
         except OSError as e:
             logger.warning(f"Не удалось прочитать локальный кэш задачи {task.id}: {e}")
         else:
-            entry = _parse_entry(raw, model, task, jobs, label=label, source=_SOURCE_LOCAL)
+            entry = _parse_entry(
+                raw, model, task, jobs, label_versions=label_versions, label=label, source=_SOURCE_LOCAL
+            )
             if entry is not None:
                 return entry
             self._unlink_quiet(path, task.id)
@@ -445,7 +484,7 @@ class TaskAnnotationCache:
         shared = self._s3.get(name)
         if shared is None:
             return None
-        entry = _parse_entry(shared, model, task, jobs, label=label, source=_SOURCE_S3)
+        entry = _parse_entry(shared, model, task, jobs, label_versions=label_versions, label=label, source=_SOURCE_S3)
         if entry is not None:
             self._write_local(name, shared)
         return entry

@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 
+import pandas as pd
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -15,6 +16,7 @@ from cveta2.domain.models import (
     ImageWithoutAnnotations,
     TaskAnnotations,
 )
+from cveta2.domain.partition import annotation_table
 from tests.helpers import make_bbox
 
 type ImageRecord = BBoxAnnotation | ImageWithoutAnnotations | DeletedImage
@@ -66,6 +68,18 @@ def test_sparse_csv_row(factory: Callable[..., ImageRecord], shape: str) -> None
 # ---------------------------------------------------------------------------
 # CSV_COLUMNS
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("count", [0, 1, 3])
+def test_annotation_table_preserves_csv_values_and_dtypes(count: int) -> None:
+    records: list[ImageRecord] = [
+        make_bbox(attributes={"цвет": "красный"}),
+        _without_annotations(image_name="empty.jpg"),
+        _deleted(image_name="deleted.jpg"),
+    ]
+    records = records[:count]
+    expected = pd.DataFrame([record.to_csv_row() for record in records], columns=list(CSV_COLUMNS))
+    pd.testing.assert_frame_equal(annotation_table(iter(records)), expected)
 
 
 def test_csv_columns_matches_bbox_fields() -> None:

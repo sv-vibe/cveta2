@@ -1,8 +1,10 @@
 """Versioned annotation-cache entry headers and pure freshness checks."""
 
+from hashlib import sha256
+
 from pydantic import BaseModel, ConfigDict
 
-from cveta2.domain.models import TaskInfo
+from cveta2.domain.models import LabelInfo, TaskInfo
 
 # v6: entries hold the raw shapes of one job (or of a whole task whose jobs
 # cannot be separated) and record every covered job's identity, review
@@ -27,6 +29,11 @@ _SOURCE_LOCAL = "локальный кэш"
 _SOURCE_S3 = "S3-кэш"
 
 
+def label_fingerprints(labels: list[LabelInfo]) -> dict[int, str]:
+    """Capture full label definitions once per fetch, independent of project label order."""
+    return {label.id: sha256(label.model_dump_json().encode()).hexdigest() for label in labels}
+
+
 class CachedJob(BaseModel):
     """The state of one CVAT job an entry was cached against."""
 
@@ -44,8 +51,7 @@ class CachedJob(BaseModel):
 class CachedEntryHeader(BaseModel):
     """What an annotation entry was cached against, besides its shapes.
 
-    ``task_updated_date`` stays part of validity because a project label
-    edit moves it on every task; ``cached_at`` is for diagnostics only.
+    Shape entries can survive a project label edit affecting only unused labels.
     """
 
     schema_version: int
@@ -55,13 +61,15 @@ class CachedEntryHeader(BaseModel):
     cached_at: str
 
 
-def entry_mismatch(header: CachedEntryHeader, task: TaskInfo, jobs: list[CachedJob]) -> str | None:
+def entry_mismatch(
+    header: CachedEntryHeader, task: TaskInfo, jobs: list[CachedJob], *, compatible_label_edit: bool = False
+) -> str | None:
     """Return why *header* no longer describes the live task and jobs, or None."""
     if header.schema_version != CACHE_SCHEMA_VERSION:
         return f"версия схемы {header.schema_version} (ожидается {CACHE_SCHEMA_VERSION})"
     if header.task_id != task.id:
         return f"запись принадлежит задаче {header.task_id}"
-    if header.task_updated_date != task.updated_date:
+    if header.task_updated_date != task.updated_date and not compatible_label_edit:
         return f"задача изменена ({header.task_updated_date!r} вместо {task.updated_date!r})"
     if header.jobs != jobs:
         return "изменились jobs (состав, этап, состояние или время обновления)"

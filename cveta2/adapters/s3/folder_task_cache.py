@@ -133,8 +133,13 @@ class FolderTaskCache:
 
     def get(self, task: TaskInfo, scope: AnnotationScope) -> RawAnnotations | None:
         """Return the cached shapes of *scope*, or None on miss."""
-        entry = self._read(task, scope.name, CachedAnnotationsEntry, _cached_jobs(scope.jobs))
-        return None if entry is None else RawAnnotations(shapes=entry.shapes)
+        entry = self._read(task, scope.name, CachedAnnotationsEntry, _cached_jobs(scope.jobs), scope.label_versions)
+        if entry is None:
+            return None
+        annotations = RawAnnotations(shapes=entry.shapes)
+        if entry.task_updated_date != task.updated_date or entry.label_versions != scope.label_versions:
+            self.put(task, scope, annotations)
+        return annotations
 
     def put(self, task: TaskInfo, scope: AnnotationScope, annotations: RawAnnotations) -> None:
         """Cache *scope*'s shapes; the first write of a task also drops its old S3 object."""
@@ -145,6 +150,7 @@ class FolderTaskCache:
             jobs=_cached_jobs(scope.jobs),
             cached_at=datetime.now(UTC).isoformat(),
             shapes=list(annotations.shapes),
+            label_versions=scope.label_versions,
         )
         self._write(task.id, scope.name, entry)
 
@@ -405,7 +411,12 @@ class FolderTaskCache:
                 self._s3.delete_legacy(task_id)
 
     def _read[Entry: CachedEntryHeader](
-        self, task: TaskInfo, label: str, model: type[Entry], jobs: list[CachedJob]
+        self,
+        task: TaskInfo,
+        label: str,
+        model: type[Entry],
+        jobs: list[CachedJob],
+        label_versions: dict[int, str] | None = None,
     ) -> Entry | None:
         """Return the first valid entry in folder order, else the S3 one, and fill the folders lacking it.
 
@@ -414,7 +425,9 @@ class FolderTaskCache:
         """
 
         def parse(raw: bytes, root: Path) -> Entry | None:
-            return _parse_entry(raw, model, task, jobs, label=label, source=f"Общий каталог кэша {root}")
+            return _parse_entry(
+                raw, model, task, jobs, label_versions=label_versions, label=label, source=f"Общий каталог кэша {root}"
+            )
 
         seen: dict[Path, _Seen] = {}
         found: Entry | None = None
@@ -433,7 +446,9 @@ class FolderTaskCache:
         if found is None and self._s3 is not None:
             shared = self._s3.get(f"task_{task.id}/{label}.json")
             if shared is not None:
-                found = _parse_entry(shared, model, task, jobs, label=label, source=_SOURCE_S3)
+                found = _parse_entry(
+                    shared, model, task, jobs, label_versions=label_versions, label=label, source=_SOURCE_S3
+                )
                 data = shared
         if found is not None:
             self._back_fill(task, label, data, seen, lambda raw, root: parse(raw, root) is not None)
@@ -487,5 +502,7 @@ class FolderCacheFactory:
         return FolderTaskCache(
             folders,
             project_id,
-            s3=None if local_only else S3CacheBackend.from_cloud_storage(cs_info, task_cache_s3=settings.task_cache_s3),
+            s3=None
+            if local_only
+            else S3CacheBackend.from_cloud_storage(cs_info, task_cache_s3=settings.task_cache_s3, lazy=mode == "fetch"),
         )

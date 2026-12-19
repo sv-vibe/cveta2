@@ -40,6 +40,7 @@ from cveta2.application.ports.dtos import (
     RawShape,
     UploadTaskSpec,
 )
+from cveta2.composition.client import CvatClient
 from cveta2.domain.errors import CvatApiError, Cveta2Error
 from cveta2.domain.models import LabelInfo, TaskInfo
 from tests.helpers import make_sdk_shape
@@ -389,6 +390,40 @@ class TestConvertAnnotations:
         assert result.tag_label_ids == [7, 4]
         assert result.track_label_ids == [9]
 
+    def test_bulk_json_matches_sdk_shapes_tags_and_tracks(self) -> None:
+        client = MagicMock()
+        response = MagicMock()
+        response.read.return_value = b"""{
+          "shapes": [{"id":77,"type":"polygon","frame":4,"label_id":12,"points":[1.5,2.5,3.5,4.5],
+                      "occluded":true,"z_order":3,"rotation":45.5,"source":"auto",
+                      "attributes":[{"spec_id":8,"value":"yes"}],"owner":{"username":"alice"}}],
+          "tags":[{"label_id":7}], "tracks":[{"label_id":9}]
+        }"""
+        client.api_client.tasks_api.retrieve_annotations.return_value = (None, response)
+        client.api_client.jobs_api.retrieve_annotations.return_value = (None, response)
+        adapter = SdkCvatApiAdapter(client)
+        expected = RawAnnotations(
+            shapes=[
+                RawShape(
+                    id=77,
+                    type="polygon",
+                    frame=4,
+                    label_id=12,
+                    points=[1.5, 2.5, 3.5, 4.5],
+                    occluded=True,
+                    z_order=3,
+                    rotation=45.5,
+                    source="auto",
+                    attributes=[RawAttribute(8, "yes")],
+                    created_by="alice",
+                )
+            ],
+            tag_label_ids=[7],
+            track_label_ids=[9],
+        )
+        assert adapter.get_task_annotations(17) == expected
+        assert adapter.get_job_annotations(31) == expected
+
     def test_adapter_warns_when_tracks_are_ignored(self, capture_logs: list[str]) -> None:
         client = MagicMock()
         client.api_client.tasks_api.retrieve_annotations.return_value = (
@@ -415,7 +450,7 @@ class TestConvertAnnotations:
 
         result = SdkCvatApiAdapter(client).get_job_annotations(31)
 
-        client.api_client.jobs_api.retrieve_annotations.assert_called_once_with(31)
+        client.api_client.jobs_api.retrieve_annotations.assert_called_once_with(31, _parse_response=False)
         assert [(s.id, s.frame) for s in result.shapes] == [(3, 12)]
         assert len(capture_logs) == 1
         assert "31" in capture_logs[0]
@@ -780,3 +815,14 @@ class TestSetOrganization:
         SdkCvatApiAdapter(sdk_client).set_organization("acme")
 
         assert sdk_client.api_client.default_headers["X-Organization"] == "acme"
+
+
+def test_fetch_reuses_project_only_while_preparing_one_fetch() -> None:
+    sdk = MagicMock()
+    project = sdk.projects.retrieve.return_value
+    client = CvatClient(api=SdkCvatApiAdapter(sdk))
+    for _ in range(2):
+        client.prepare_fetch(7)
+    assert sdk.projects.retrieve.call_count == 2
+    assert project.get_tasks.call_count == 2
+    assert project.get_labels.call_count == 2

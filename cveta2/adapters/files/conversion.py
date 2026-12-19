@@ -1,7 +1,7 @@
 """Local conversion file access, image discovery, and owned-output lifecycle."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from itertools import product
 from pathlib import Path
 
@@ -207,6 +207,11 @@ def _split_images(raw_split: object, dataset_root: Path) -> list[Path]:
     return result
 
 
+def _image_splits(ctx: ExportContext) -> Iterator[tuple[str, str]]:
+    """Check each destination once, even when an image has many boxes."""
+    return ctx.df[["image_name", "split"]].drop_duplicates().itertuples(index=False, name=None)
+
+
 def _validate_yolo_image_output(ctx: ExportContext) -> None:
     """Allow linked image directories only when materialization will make no writes."""
     images = ctx.output_dir / "images"
@@ -219,7 +224,9 @@ def _validate_yolo_image_output(ctx: ExportContext) -> None:
         if not directory.is_dir():
             raise Cveta2Error(f"Ошибка: небезопасный каталог изображений YOLO: {link}")
         linked_splits[split] = link
-    for name, split in set(ctx.df[["image_name", "split"]].itertuples(index=False, name=None)):
+    if not linked_splits:
+        return
+    for name, split in _image_splits(ctx):
         if split not in linked_splits:
             continue
         source = ctx.found[name]
@@ -244,7 +251,7 @@ def _validate_yolo_output(ctx: ExportContext) -> None:
         if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
             raise Cveta2Error(f"Ошибка: небезопасный каталог разметки YOLO: {directory}")
     label_sources: dict[Path, str] = {}
-    for name, split in ctx.df[["image_name", "split"]].itertuples(index=False, name=None):
+    for name, split in _image_splits(ctx):
         destination = labels / split / f"{Path(name).stem}.txt"
         previous = label_sources.setdefault(destination, name)
         if previous != name:
@@ -260,7 +267,7 @@ def _prune_yolo_output(ctx: ExportContext) -> None:
     """Remove files for images and splits absent from the current export."""
     expected_images: set[Path] = set()
     expected_labels: set[Path] = set()
-    for name, split in ctx.df[["image_name", "split"]].itertuples(index=False, name=None):
+    for name, split in _image_splits(ctx):
         expected_images.add(ctx.output_dir / "images" / split / name)
         expected_labels.add(ctx.output_dir / "labels" / split / f"{Path(name).stem}.txt")
     for directory, expected, suffixes in (
@@ -295,7 +302,7 @@ def _coco_owned_paths(ctx: ExportContext) -> set[Path]:
         if not metadata.exists():
             continue
         owned.update(_owned_split_files(directory, metadata))
-    for name, split in ctx.df[["image_name", "split"]].itertuples(index=False, name=None):
+    for name, split in _image_splits(ctx):
         if name == "_annotations.coco.json":
             raise Cveta2Error(f"Ошибка: имя изображения совпадает с метаданными COCO: {name}")
         destination = ctx.output_dir / ("valid" if split == "val" else split) / name
@@ -336,8 +343,10 @@ def _owned_split_files(directory: Path, metadata: Path) -> set[Path]:
 
 def _prune_coco_output(ctx: ExportContext, owned: set[Path]) -> None:
     """Remove only previously declared files absent from this export."""
+    if not owned:
+        return
     expected: set[Path] = set()
-    for name, split in ctx.df[["image_name", "split"]].itertuples(index=False, name=None):
+    for name, split in _image_splits(ctx):
         directory = ctx.output_dir / ("valid" if split == "val" else split)
         expected.add(directory / name)
         expected.add(directory / "_annotations.coco.json")

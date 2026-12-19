@@ -19,7 +19,7 @@ from cveta2.domain.conversion import (
     _require_positive_dimensions,
     _yolo_fields_to_row,
     yolo_dataset_text,
-    yolo_label_text,
+    yolo_labels_by_image,
 )
 from cveta2.domain.errors import Cveta2Error
 from cveta2.domain.output import preview_names
@@ -38,16 +38,13 @@ def _write_box_labels(  # noqa: PLR0913, PLR0917
     adjustments = _BoxAdjustments()
     if box_df.empty:
         return adjustments
-    for (raw_name, raw_split), group in box_df.groupby(["image_name", "split"]):
-        name_s, split_s = str(raw_name), str(raw_split)
-
+    for name_s, split_s, labels in yolo_labels_by_image(box_df, label_map):
         if name_s not in images_processed:
             dst = output_dir / "images" / split_s / name_s
             files.materialize_image(found[name_s], dst, link_mode)
             images_processed.add(name_s)
 
         label_path = output_dir / "labels" / split_s / f"{Path(name_s).stem}.txt"
-        labels = yolo_label_text(group, label_map, name_s)
         files.write_output_text(label_path, labels.text)
         adjustments.record(name_s, clipped=labels.clipped, dropped=labels.dropped)
     return adjustments
@@ -66,9 +63,8 @@ def _write_none_labels(  # noqa: PLR0913
     """Write empty label files and place images for none-shape rows."""
     if none_df.empty:
         return
-    for _, row in none_df.iterrows():
-        image_name = str(row["image_name"])
-        split = str(row["split"])
+    for raw_name, raw_split in none_df[["image_name", "split"]].itertuples(index=False, name=None):
+        image_name, split = str(raw_name), str(raw_split)
 
         if image_name not in images_processed:
             dst = output_dir / "images" / split / image_name

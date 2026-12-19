@@ -26,6 +26,7 @@ from cveta2.adapters.files.manifests import LocalManifestStore
 from cveta2.adapters.files.task_output import LocalWorkflowFiles
 from cveta2.adapters.s3.folder_task_cache import FolderCacheFactory, FolderTaskCache
 from cveta2.adapters.s3.upload import S3UploadStorage
+from cveta2.adapters.s3.utils import share_fetch_clients
 from cveta2.application.client import ApplicationClient
 from cveta2.application.ports.cache import CacheInvalidator
 from cveta2.application.ports.cache_folders import CacheFolders
@@ -85,7 +86,8 @@ def fetch_project(client: ApplicationClient, target: fetch.FetchTarget, options:
     """
     publication = project_publication(target.project_id, config_path=options.config_path)
     deps = fetch_dependencies(target, options, organization=client.organization or "")
-    partition = fetch.fetch_project(client, target, options, deps=deps)
+    with share_fetch_clients():
+        partition = fetch.fetch_project(client, target, options, deps=deps)
     images_dir: Path | list[Path] | None = options.images_dir
     if options.images_to_cache_folders and deps.cache_folders is not None and deps.images_relpath is not None:
         # Every configured folder, usable now or not: the draft is read on other machines too.
@@ -106,7 +108,8 @@ def fetch_selected_tasks(
 ) -> ProjectAnnotations:
     """Fetch selected tasks using configured production adapters."""
     deps = fetch_dependencies(target, options, organization=client.organization or "")
-    return fetch.fetch_selected_tasks(client, target, options, deps=deps)
+    with share_fetch_clients():
+        return fetch.fetch_selected_tasks(client, target, options, deps=deps)
 
 
 def load_ignore_sets(

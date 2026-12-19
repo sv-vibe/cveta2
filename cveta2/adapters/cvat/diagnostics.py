@@ -87,7 +87,9 @@ class _Operation:
 
 
 _OPERATION: ContextVar[_Operation | None] = ContextVar("cveta2_cvat_operation", default=None)
-_REQUEST_FAILURE: ContextVar[CvatRequestDiagnostics | None] = ContextVar("cveta2_cvat_request_failure", default=None)
+_REQUEST_FAILURE: ContextVar[Callable[[], CvatRequestDiagnostics] | None] = ContextVar(
+    "cveta2_cvat_request_failure", default=None
+)
 _REQUEST_ACTIVE: ContextVar[bool] = ContextVar("cveta2_cvat_request_active", default=False)
 
 
@@ -368,10 +370,12 @@ def install_pool_capture(manager: urllib3.PoolManager) -> None:
                 response = forward(method, url, *args, **kwargs)
             except (OSError, urllib3.exceptions.HTTPError):
                 if _REQUEST_ACTIVE.get():
-                    _REQUEST_FAILURE.set(_capture(method, url, kwargs, None))
+                    _REQUEST_FAILURE.set(lambda: _capture(method, url, kwargs, None))
                 raise
             if _REQUEST_ACTIVE.get() and not 200 <= response.status < 300:  # noqa: PLR2004
-                _REQUEST_FAILURE.set(_capture(method, url, kwargs, response))
+                # Defer inspection until the SDK has read the error body, even
+                # on bulk reads that skip SDK response deserialization.
+                _REQUEST_FAILURE.set(lambda: _capture(method, url, kwargs, response))
             return response
 
         request._cveta2_capture = True  # type: ignore[attr-defined]  # noqa: SLF001
@@ -385,14 +389,14 @@ def capture_rest_call[R](func: Callable[[], R]) -> R:
     try:
         return func()
     except ApiException as error:
-        diagnostic = _REQUEST_FAILURE.get()
-        if diagnostic is not None:
-            raise _DiagnosticApiException(error, diagnostic) from error
+        capture = _REQUEST_FAILURE.get()
+        if capture is not None:
+            raise _DiagnosticApiException(error, capture()) from error
         raise
     except (OSError, urllib3.exceptions.HTTPError) as error:
-        diagnostic = _REQUEST_FAILURE.get()
-        if diagnostic is not None:
-            error._cveta2_diagnostics = diagnostic  # type: ignore[union-attr]  # noqa: SLF001
+        capture = _REQUEST_FAILURE.get()
+        if capture is not None:
+            error._cveta2_diagnostics = capture()  # type: ignore[union-attr]  # noqa: SLF001
         raise
     finally:
         _REQUEST_FAILURE.reset(token)

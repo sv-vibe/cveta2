@@ -22,6 +22,7 @@ from cveta2.adapters.s3.utils import (
     run_s3_transfers,
     s3_get_bytes,
     set_default_data_timeout,
+    share_fetch_clients,
 )
 from cveta2.domain.paths import (
     build_s3_key,
@@ -706,3 +707,15 @@ def test_batch_limits_retries_and_reports_distinct_failures(capture_logs: list[s
     assert "denied" in capture_logs[5]
     assert "Всего ошибок передачи: 21" in capture_logs[6]
     assert "LOGURU_LEVEL=TRACE" in capture_logs[6]
+
+
+def test_fetch_shares_s3_client_only_for_same_endpoint_and_invocation(monkeypatch: pytest.MonkeyPatch) -> None:
+    factory = MagicMock(side_effect=[FakeS3Client(), FakeS3Client(), FakeS3Client()])
+    monkeypatch.setattr("cveta2.adapters.s3.utils._new_s3_client", factory)
+    with share_fetch_clients():
+        mirror = make_s3_client("https://images.example")
+        assert make_s3_client("https://images.example") is mirror
+        assert make_s3_client("https://other.example") is not mirror
+    with share_fetch_clients():
+        assert make_s3_client("https://images.example") is not mirror
+    assert factory.call_count == 3

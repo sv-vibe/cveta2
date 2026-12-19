@@ -206,7 +206,9 @@ class BBoxAnnotation(_ImageRecordBase):
         """Convert BBoxAnnotation to a flat dict for CSV (attributes as JSON)."""
         row = self.model_dump()
         del row["frame_path"]
-        row["attributes"] = json.dumps(row["attributes"], ensure_ascii=False)
+        row["attributes"] = (
+            json.dumps(row["attributes"], ensure_ascii=False) if self.attributes else _EMPTY_ATTRIBUTES_JSON
+        )
         return row
 
 

@@ -3,8 +3,6 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import pandas as pd
-
 from cveta2.application.use_cases.fetch import FetchOptions, FetchTarget
 from cveta2.application.use_cases.resolve import (
     infer_project_from_tasks,
@@ -22,11 +20,13 @@ from cveta2.composition.workflows import (
     project_cloud_storage,
 )
 from cveta2.domain.errors import Cveta2Error
-from cveta2.domain.models import CSV_COLUMNS
+from cveta2.domain.partition import annotation_table
 from cveta2.interfaces.api.connection import _config_path, _open
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    import pandas as pd
 
     from cveta2.domain.partition import PartitionResult
     from cveta2.interfaces.api.types import CacheMode, Connection
@@ -230,4 +230,4 @@ def fetch_task(  # noqa: PLR0913
             images_to_cache_folders=to_folders,
         )
         result = fetch_selected_tasks(c, resolved, options)
-    return pd.DataFrame(result.to_csv_rows(), columns=list(CSV_COLUMNS))
+    return annotation_table(result.annotations)

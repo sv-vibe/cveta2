@@ -11,6 +11,7 @@ the folders lacking it without contacting S3, and a file no folder holds is
 downloaded once and written to every writable folder.
 """
 
+from itertools import batched
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -118,21 +119,34 @@ def _check_folders(store: "FolderImageStore", local_name: "str") -> "_FolderChec
     return _FolderCheck("pending", store.destination(lacking[0], local_name))
 
 
-def _check_all_folders(store: "FolderImageStore", local_names: "Sequence[str]", unit: "str") -> "list[_FolderCheck]":
-    """Check every name against the folders, as many at a time as S3 transfers run.
+_CHECK_BATCH_SIZE = 128
 
-    On a network disk each look is a round-trip and each copy a transfer.
-    The counters are the caller's to update: nothing here runs them in a worker.
-    """
+
+def _check_batch(store: "FolderImageStore", names: "tuple[str, ...]") -> "list[_FolderCheck]":
+    probes = store.probe_siblings(names)
+    checks = []
+    for name, held in zip(names, probes, strict=True):
+        if held:
+            checks.append(_FolderCheck("cached"))
+        elif held is False and (writable := store.folders.writable()):
+            checks.append(_FolderCheck("pending", store.destination(writable[0], name)))
+        else:
+            checks.append(_check_folders(store, name))
+    return checks
+
+
+def _check_all_folders(store: "FolderImageStore", local_names: "Sequence[str]", unit: "str") -> "list[_FolderCheck]":
+    """Keep enough batches for all workers and preserve the order of the input names."""
+    size = min(_CHECK_BATCH_SIZE, max(1, len(local_names) // Workers.s3))
     outcomes = run_concurrent(
-        local_names,
-        lambda local_name: _check_folders(store, local_name),
+        list(batched(local_names, size)),
+        lambda names: _check_batch(store, names),
         max_workers=Workers.s3,
         catch=(),
         desc="Checking shared cache folders",
-        unit=unit,
+        unit="batch" if size > 1 else unit,
     )
-    return [outcome for outcome in outcomes if not isinstance(outcome, Exception)]
+    return [check for batch in outcomes if not isinstance(batch, Exception) for check in batch]
 
 
 def look_in_folders(store: "FolderImageStore", local_names: "Sequence[str]") -> "list[FolderLook]":

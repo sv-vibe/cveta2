@@ -179,7 +179,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
 
         def counting(endpoint_url: str | None = None, _made: Any = made) -> Any:
             client = _made(endpoint_url)
-            client.meta.events.register("before-parameter-build.s3", record)
+            client.meta.events.register("before-parameter-build.s3", record, unique_id="cveta2-test-recorder")
             return client
 
         monkeypatch.setattr(module, "make_s3_client", counting)
