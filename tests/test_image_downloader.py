@@ -8,6 +8,7 @@ import shutil
 import stat
 from pathlib import PurePosixPath
 from typing import IO, TYPE_CHECKING, Any, NamedTuple, override
+from unittest.mock import patch
 
 import pytest
 
@@ -982,6 +983,69 @@ class _FilledMeanwhileS3Client(FakeS3Client):
 
 class TestFolderDownloads:
     """``ImageDownloader.for_folders``: every shared cache folder ends up with the same images."""
+
+    @_NEEDS_DIR_FD
+    def test_sibling_probes_share_walks_only_within_the_batch(self, tmp_path: Path) -> None:
+        a, b, store = _two_folders(tmp_path)
+        names = [f"sub/{index}.jpg" for index in range(32)]
+        for root in (a, b):
+            for name in names:
+                _put(root, name, b"image")
+        with patch.object(cache_folders, "_open_levels", wraps=cache_folders._open_levels) as walk:
+            assert store.probe_siblings(names) == [True] * len(names)
+            assert walk.call_count == 2
+        (a / _REL / names[0]).unlink()
+        assert store.probe_siblings(names[:2]) == [None, True]
+        (b / _REL / names[0]).unlink()
+        assert store.probe_siblings(names[:2]) == [False, True]
+
+    @_NEEDS_DIR_FD
+    def test_sibling_probes_defer_linked_files_and_parents_to_guarded_checks(self, tmp_path: Path) -> None:
+        a, b, store = _two_folders(tmp_path)
+        names = ["sub/1.jpg", "sub/2.jpg"]
+        for root in (a, b):
+            for name in names:
+                _put(root, name, b"image")
+        directory = a / _REL / "sub"
+        (directory / "1.jpg").unlink()
+        (directory / "1.jpg").symlink_to(b / _REL / names[0])
+        assert store.probe_siblings(names) == [None, True]
+        directory.rename(directory.with_name("old"))
+        directory.symlink_to(b / _REL / "sub", target_is_directory=True)
+        assert store.probe_siblings(names) == [None, None]
+
+    @_NEEDS_DIR_FD
+    def test_missing_batch_directories_do_not_hide_later_copies(self, tmp_path: Path) -> None:
+        a, b, store = _two_folders(tmp_path)
+        names = ["1.jpg", "2.jpg"]
+        assert store.probe_siblings(names) == [False, False]
+        for root in (a, b):
+            for name in names:
+                _put(root, name, b"image")
+        assert store.probe_siblings(names) == [True, True]
+        assert store.probe_siblings([]) == []
+
+    @pytest.mark.parametrize("by_descriptor", [True, False])
+    def test_mixed_batches_preserve_copy_and_download_targets(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, by_descriptor: bool
+    ) -> None:
+        if not by_descriptor:
+            monkeypatch.setattr(cache_folders, "_walks_by_descriptor", lambda: False)
+        a, b, store = _two_folders(tmp_path)
+        names = [f"{i}.jpg" for i in range(260)]
+        remote = {f"data/{name}": name.encode() for name in names[2::3]}
+        s3 = _folder_bucket(monkeypatch, remote)
+        for index, name in enumerate(names):
+            if index % 3 != 2:
+                _put(a, name, name.encode())
+            if index % 3 == 0:
+                _put(b, name, name.encode())
+        stats = ImageDownloader.for_folders(store).download(_named(*names), project_cloud_storage=_FOLDER_CS)
+        assert stats == DownloadStats(cached=87, copied=87, downloaded=86, total=260)
+        assert sorted(s3.get_calls) == sorted(remote)
+        for root in (a, b):
+            for name in names:
+                assert (root / _REL / name).read_bytes() == name.encode()
 
     def test_image_present_in_every_folder_is_cached_without_s3(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

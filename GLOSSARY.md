@@ -146,7 +146,7 @@ _Russian_: кэш изображений
 _Avoid_: image folder, local mirror, download dir
 
 **Annotation cache**:
-Stored annotations of completed CVAT jobs, one entry per job (or one per task whose jobs cannot be separated) plus the task's frame metadata and issues, reused while the task's update time and each covered job's identity, frame range, stage, state and update time are unchanged; kept locally and, when the project has CVAT cloud storage or `task_cache_s3` names a full `s3://` location, in S3 (`docs/images-and-cache.md`). With shared cache folders, it lives in every folder (see Shared cache folder).
+Stored annotations of completed CVAT jobs, one entry per job (or one per task whose jobs cannot be separated) plus the task's frame metadata and issues, reused while the task's update time and each covered job's identity, frame range, stage, state and update time are unchanged; kept locally and, when the project has CVAT cloud storage or `task_cache_s3` names a full `s3://` location, in S3 (`docs/images-and-cache.md`). After a project label change, shapes can also be reused across a task timestamp change when the covered jobs and every label used by those shapes are unchanged. With shared cache folders, it lives in every folder (see Shared cache folder).
 _Russian_: кэш аннотаций
 _Avoid_: task cache (in prose), fetch cache
 

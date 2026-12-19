@@ -1,6 +1,7 @@
 """Filesystem image confinement and link/copy effects."""
 
 import shutil
+import stat
 from pathlib import Path
 
 from loguru import logger
@@ -56,9 +57,13 @@ def _link_or_copy(src: Path, dst: Path, mode: str) -> None:
     # Resolve first: *src* may be *dst* itself or a link to it, and must
     # still name the real image after *dst* is unlinked below.
     source = src.resolve()
-    if not dst.is_symlink() and dst.exists() and source.samefile(dst):
-        return
-    if dst.exists() or dst.is_symlink():
+    try:
+        existing = dst.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISLNK(existing.st_mode) and source.samefile(dst):
+            return
         dst.unlink()
     dst.parent.mkdir(parents=True, exist_ok=True)
 

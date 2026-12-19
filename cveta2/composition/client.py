@@ -7,6 +7,7 @@ import pandas as pd
 
 from cveta2.adapters.config.settings import CvatConfig, should_raise_on_fetch_failure
 from cveta2.adapters.cvat.connection import SdkClientFactory, open_sdk_api
+from cveta2.adapters.cvat.sdk_adapter import share_fetch_project
 from cveta2.adapters.execution.concurrency import Workers, run_concurrent
 from cveta2.adapters.s3.images import S3ImageReader
 from cveta2.application.client import ApplicationClient
@@ -70,6 +71,7 @@ class CvatClient(ApplicationClient):
         )
 
     @override
+    @share_fetch_project()
     def prepare_fetch(
         self,
         project_id: int,

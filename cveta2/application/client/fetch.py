@@ -20,6 +20,7 @@ from cveta2.application.client.shared import (
 )
 from cveta2.application.ports.cache import TaskMeta
 from cveta2.application.ports.execution import ConcurrentRunner
+from cveta2.domain.cache import label_fingerprints
 from cveta2.domain.errors import CvatApiError, Cveta2Error, TaskDataNotUploadedError, TaskNotFoundError
 from cveta2.domain.models import TaskAnnotations, TaskInfo
 from cveta2.domain.output import ignored_tasks_notice
@@ -184,10 +185,12 @@ class _FetchMixin(_ClientBase):
             runner=self._runner,
             max_workers=self._settings.cvat_workers,
         )
-        label_names, attr_names = _build_label_maps(api.get_project_labels(project_id))
+        labels = api.get_project_labels(project_id)
+        label_names, attr_names = _build_label_maps(labels)
         return FetchContext(
             tasks=tasks,
             label_names=label_names,
+            label_versions=label_fingerprints(labels),
             attr_names=attr_names,
             host=options.host,
             project_name=options.project_name,

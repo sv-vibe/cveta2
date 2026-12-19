@@ -1,6 +1,7 @@
 """Shared S3 utilities used by both image_downloader and image_uploader."""
 
 from collections import Counter
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Final
 
@@ -192,7 +193,33 @@ def set_default_data_timeout(timeout: "float | None") -> "None":
 _BOTO_MAX_ATTEMPTS: "Final" = 3
 
 
+_FETCH_CLIENTS: "ContextVar[dict[tuple[str | None, float | None, int], S3Client] | None]" = ContextVar(
+    "fetch_s3_clients", default=None
+)
+
+
+@contextmanager
+def share_fetch_clients() -> "Iterator[None]":
+    """Reuse the annotation mirror's connection pool for the subsequent image transfer."""
+    token = _FETCH_CLIENTS.set({})
+    try:
+        yield
+    finally:
+        _FETCH_CLIENTS.reset(token)
+
+
 def make_s3_client(endpoint_url: "str | None" = None) -> "S3Client":
+    """Share only within a fetch. Each cache serializes its own first connection."""
+    clients = _FETCH_CLIENTS.get()
+    if clients is None:
+        return _new_s3_client(endpoint_url)
+    key = (endpoint_url, _DATA_TIMEOUT.get(), Workers.s3)
+    if key not in clients:
+        clients[key] = _new_s3_client(endpoint_url)
+    return clients[key]
+
+
+def _new_s3_client(endpoint_url: "str | None") -> "S3Client":
     """Create a boto3 S3 client honoring the configured timeout and pool size.
 
     The config is built unconditionally.  It used to be built only when a

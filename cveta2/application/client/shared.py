@@ -61,6 +61,7 @@ class FetchContext:
     project_name: str = ""
     raise_on_failure: bool = False
     all_task_ids: frozenset[int] | None = None
+    label_versions: dict[int, str] | None = None
 
 
 def _is_rate_limited(e: "CvatApiError") -> bool:

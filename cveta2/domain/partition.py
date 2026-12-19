@@ -1,15 +1,19 @@
 """Partition annotation DataFrame into dataset / obsolete / in_progress parts."""
 
 from dataclasses import dataclass, field
+from operator import itemgetter
 from typing import TYPE_CHECKING
 
 import pandas as pd
 from loguru import logger
 
 from cveta2.domain.completion import completed_rows
+from cveta2.domain.models import CSV_COLUMNS
 
 if TYPE_CHECKING:
-    from cveta2.domain.models import DeletedImage
+    from collections.abc import Iterable
+
+    from cveta2.domain.models import AnnotationRecord, DeletedImage
 
 
 @dataclass
@@ -30,6 +34,12 @@ class PartitionResult:
     deleted_images: "list[DeletedImage]" = field(default_factory=list)
     pending_deletions: "list[DeletedImage]" = field(default_factory=list)
     reopened_deletions: "list[DeletedImage]" = field(default_factory=list)
+
+
+def annotation_table(records: "Iterable[AnnotationRecord | DeletedImage]") -> pd.DataFrame:
+    """Keep only ordered values while building the table, releasing each CSV dictionary immediately."""
+    values = itemgetter(*CSV_COLUMNS)
+    return pd.DataFrame.from_records((values(record.to_csv_row()) for record in records), columns=list(CSV_COLUMNS))
 
 
 def usable_task_ids(values: "pd.Series") -> "pd.Series":
@@ -209,6 +219,8 @@ def _carried_rows(
     retained shape of a deleted frame, not a live annotation, so it never
     counts.
     """
+    if not candidates.any():
+        return candidates
     task_ids = usable_task_ids(df["task_id"])
     live = candidates & pd.Series(
         [
@@ -329,7 +341,7 @@ def partition_annotations_df(
     # Completed tasks are usable integer ids by construction of ``completed``.
     decided_task = {str(name): int(task) for name, task in decision["task_id"].items()}
     deleted_by_completed = decision.index[decision["_is_deleted"] == 1]
-    newest_unfinished = _newest_live_task(df, ~is_completed, deletion_pairs)
+    newest_unfinished = _newest_live_task(df, ~is_completed, deletion_pairs) if len(deleted_by_completed) else {}
     reopened = {name for name in deleted_by_completed if newest_unfinished.get(name, -1) > decided_task[name]}
     deleted_image_names = set(deleted_by_completed) - reopened
 

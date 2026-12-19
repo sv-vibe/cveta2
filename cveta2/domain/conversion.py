@@ -1,9 +1,11 @@
 """Pure conversion transforms, external-value validation, and output formatting."""
 
 import json
+from collections.abc import Iterator
 from contextlib import suppress
+from io import StringIO
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import pandas as pd
 import yaml
@@ -279,35 +281,35 @@ class YoloLabels(NamedTuple):
     dropped: int
 
 
-def yolo_label_text(group: pd.DataFrame, label_map: dict[str, int], name_s: str) -> YoloLabels:
-    """Format one image's boxes as deterministic six-decimal YOLO labels.
+_BOX_COLUMNS = ["bbox_x_tl", "bbox_y_tl", "bbox_x_br", "bbox_y_br"]
 
-    Boxes crossing the image edge are clipped to it. A box left under 1 px
-    wide or high is left out, the rule ``coco_split_data`` applies too.
-    """
-    img_w = int(group.iloc[0]["image_width"])
-    img_h = int(group.iloc[0]["image_height"])
-    _require_positive_dimensions(img_w, img_h, name_s)
-    lines: list[str] = []
-    clipped = 0
-    dropped = 0
-    for _, row in group.iterrows():
-        original = PixelBox(
-            float(row["bbox_x_tl"]),
-            float(row["bbox_y_tl"]),
-            float(row["bbox_x_br"]),
-            float(row["bbox_y_br"]),
-        )
-        box = formats.fit_to_image(original, img_w, img_h)
-        if box is None:
-            dropped += 1
-            continue
-        clipped += box != original
-        yolo = _pixel_to_yolo(box, img_w, img_h)
-        class_id = label_map[row["instance_label"]]
-        lines.append(f"{class_id} {yolo.xc:.6f} {yolo.yc:.6f} {yolo.w:.6f} {yolo.h:.6f}")
-    text = "\n".join(lines) + "\n" if lines else ""
-    return YoloLabels(text, clipped, dropped)
+
+def yolo_labels_by_image(boxes: pd.DataFrame, label_map: dict[str, int]) -> Iterator[tuple[str, str, YoloLabels]]:
+    """Format groups in image/split order, retaining the CSV order of each image's boxes."""
+    widths = boxes["image_width"].to_numpy()
+    heights = boxes["image_height"].to_numpy()
+    labels = boxes["instance_label"].to_numpy()
+    corners = boxes[_BOX_COLUMNS].to_numpy()
+    for key, positions in boxes.groupby(["image_name", "split"]).indices.items():
+        name, split = cast("tuple[str, str]", key)
+        first = positions[0]
+        img_w, img_h = int(widths[first]), int(heights[first])
+        _require_positive_dimensions(img_w, img_h, str(name))
+        lines: list[str] = []
+        clipped = 0
+        dropped = 0
+        for position in positions:
+            original = PixelBox(*map(float, corners[position]))
+            box = formats.fit_to_image(original, img_w, img_h)
+            if box is None:
+                dropped += 1
+                continue
+            clipped += box != original
+            yolo = _pixel_to_yolo(box, img_w, img_h)
+            class_id = label_map[labels[position]]
+            lines.append(f"{class_id} {yolo.xc:.6f} {yolo.yc:.6f} {yolo.w:.6f} {yolo.h:.6f}")
+        text = "\n".join(lines) + "\n" if lines else ""
+        yield str(name), str(split), YoloLabels(text, clipped, dropped)
 
 
 def yolo_dataset_text(output_dir: Path, splits: list[str], label_map: dict[str, int]) -> str:
@@ -339,12 +341,11 @@ def coco_split_data(split_df: pd.DataFrame, label_map: dict[str, int]) -> CocoSp
     images_list: list[dict[str, object]] = []
     image_id_map: dict[str, int] = {}
     image_sizes: dict[str, tuple[int, int]] = {}
-    first_rows = split_df.groupby("image_name").first()
-    for img_id, image_name in enumerate(sorted(split_df["image_name"].unique()), start=1):
+    sizes = split_df.groupby("image_name", sort=True)[["image_width", "image_height"]].first()
+    for img_id, (image_name, width, height) in enumerate(sizes.itertuples(name=None), start=1):
         name_s = str(image_name)
-        first_row = first_rows.loc[image_name]
         image_id_map[name_s] = img_id
-        image_sizes[name_s] = (int(first_row["image_width"]), int(first_row["image_height"]))
+        image_sizes[name_s] = (int(width), int(height))
         images_list.append(
             {
                 "id": img_id,
@@ -357,16 +358,12 @@ def coco_split_data(split_df: pd.DataFrame, label_map: dict[str, int]) -> CocoSp
     annotations_list: list[dict[str, object]] = []
     clipped: dict[str, int] = {}
     dropped: dict[str, int] = {}
-    split_boxes = split_df[split_df["instance_shape"] == "box"]
     ann_id = 0
-    for _, row in split_boxes.iterrows():
-        name_s = str(row["image_name"])
-        original = PixelBox(
-            float(row["bbox_x_tl"]),
-            float(row["bbox_y_tl"]),
-            float(row["bbox_x_br"]),
-            float(row["bbox_y_br"]),
-        )
+    columns = ["image_name", "instance_label", *_BOX_COLUMNS]
+    split_boxes = split_df.loc[split_df["instance_shape"] == "box", columns]
+    for name, label, x1, y1, x2, y2 in split_boxes.itertuples(index=False, name=None):
+        name_s = str(name)
+        original = PixelBox(float(x1), float(y1), float(x2), float(y2))
         box = formats.fit_to_image(original, *image_sizes[name_s])
         if box is None:
             dropped[name_s] = dropped.get(name_s, 0) + 1
@@ -379,7 +376,7 @@ def coco_split_data(split_df: pd.DataFrame, label_map: dict[str, int]) -> CocoSp
             {
                 "id": ann_id,
                 "image_id": image_id_map[name_s],
-                "category_id": label_map[row["instance_label"]],
+                "category_id": label_map[label],
                 "bbox": [
                     round(coco.x, 2),
                     round(coco.y, 2),
@@ -406,4 +403,7 @@ def coco_split_data(split_df: pd.DataFrame, label_map: dict[str, int]) -> CocoSp
 
 def coco_metadata_text(data: dict[str, list[dict[str, object]]]) -> str:
     """Serialize COCO metadata with Unicode preserved and existing indentation."""
-    return json.dumps(data, ensure_ascii=False, indent=2)
+    # Avoid retaining a list of every JSON fragment until the final join.
+    with StringIO() as output:
+        json.dump(data, output, ensure_ascii=False, indent=2)
+        return output.getvalue()

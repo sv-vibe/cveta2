@@ -73,6 +73,7 @@ class CachedAnnotations:
 
     cache: TaskCache
     read: bool = True
+    label_versions: dict[int, str] | None = None
 
     def load(self, api: "CvatApiPort", task: "TaskInfo", jobs: list[RawJob]) -> tuple[RawAnnotations, bool]:
         """Return the task's shapes and whether all of them came from the cache.
@@ -84,7 +85,7 @@ class CachedAnnotations:
         ordered = separable_jobs(jobs)
         if ordered is None:
             return self._load_whole_task(api, task, jobs)
-        scopes = [AnnotationScope(jobs=(job,)) for job in ordered]
+        scopes = [AnnotationScope(jobs=(job,), label_versions=self.label_versions) for job in ordered]
         self.cache.keep_only(task.id, [scope for scope in scopes if _cacheable(scope)])
         cached = [self._read(task, scope) for scope in scopes]
         if all(hit is None for hit in cached):
@@ -104,7 +105,7 @@ class CachedAnnotations:
         return _join(loaded), all(hit is not None for hit in cached)
 
     def _load_whole_task(self, api: "CvatApiPort", task: "TaskInfo", jobs: list[RawJob]) -> tuple[RawAnnotations, bool]:
-        scope = AnnotationScope(jobs=tuple(jobs), whole_task=True)
+        scope = AnnotationScope(jobs=tuple(jobs), whole_task=True, label_versions=self.label_versions)
         self.cache.keep_only(task.id, [scope] if _cacheable(scope) else [])
         cached = self._read(task, scope)
         if cached is not None:

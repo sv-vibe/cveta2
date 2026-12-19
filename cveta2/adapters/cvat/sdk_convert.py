@@ -116,6 +116,35 @@ def data_meta_from_dict(data: dict[str, Any]) -> RawDataMeta:
     return RawDataMeta(frames=frames, deleted_frames=list(data.get("deleted_frames") or []))
 
 
+def annotations_from_dict(data: dict[str, Any]) -> RawAnnotations:
+    """Decode bulk CVAT reads without constructing an SDK model for every shape."""
+    return RawAnnotations(
+        shapes=[_shape_from_dict(shape) for shape in data["shapes"] or []],
+        tag_label_ids=[int(tag["label_id"]) for tag in data.get("tags") or []],
+        track_label_ids=[int(track["label_id"]) for track in data.get("tracks") or []],
+    )
+
+
+def _shape_from_dict(shape: dict[str, Any]) -> RawShape:
+    creator = shape.get("created_by") or shape.get("owner")
+    return RawShape(
+        id=int(shape.get("id") or 0),
+        type=str(shape["type"]),
+        frame=int(shape["frame"]),
+        label_id=int(shape["label_id"]),
+        points=shape.get("points") or [],
+        occluded=bool(shape.get("occluded")),
+        z_order=int(shape.get("z_order") or 0),
+        rotation=float(shape.get("rotation") or 0),
+        source=str(shape.get("source") or ""),
+        attributes=[
+            RawAttribute(spec_id=int(a["spec_id"]), value=str(a.get("value") or ""))
+            for a in shape.get("attributes") or []
+        ],
+        created_by=str(creator.get("username") or creator.get("name") or "") if isinstance(creator, dict) else "",
+    )
+
+
 def convert_annotations(labeled_data: "cvat_models.LabeledData") -> RawAnnotations:
     """Convert SDK labeled data to :class:`RawAnnotations`.
 

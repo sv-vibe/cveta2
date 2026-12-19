@@ -49,7 +49,7 @@ from cveta2.composition.workflows import (
 from cveta2.domain.cache import CACHE_SCHEMA_VERSION, CachedJob
 from cveta2.domain.configuration.models import ConfigurationError
 from cveta2.domain.errors import CacheFoldersUnavailableError, CvatApiError, Cveta2Error
-from cveta2.domain.models import ProjectInfo, TaskInfo
+from cveta2.domain.models import LabelAttributeInfo, LabelInfo, ProjectInfo, TaskInfo
 from cveta2.domain.storage import CloudStorageInfo
 from tests.api_helpers import _scoped
 from tests.fixtures.fake_cvat_api import FakeCvatApi
@@ -149,6 +149,26 @@ def _legacy_s3_key(task_id: int, prefix: str = "pfx") -> str:
 
 
 class TestLocalCache:
+    @pytest.mark.parametrize("whole_task", [True, False])
+    def test_label_addition_does_not_mask_later_task_edits(self, tmp_path: Path, *, whole_task: bool) -> None:
+        cache = TaskAnnotationCache(tmp_path)
+        task = make_task(updated=_UPDATED)
+        annotations = _shapes()
+        used = annotations.shapes[0].label_id
+        scope = replace(_scope(), whole_task=whole_task, label_versions={used: "original"})
+        cache.put(task, scope, annotations)
+        added = replace(scope, label_versions={used: "original", used + 1: "added"})
+        assert cache.get(make_task(updated="2026-02-01"), added) == annotations
+        assert cache.get(make_task(updated="2026-02-02"), added) is None
+
+    def test_label_addition_cannot_hide_a_job_change(self, tmp_path: Path) -> None:
+        cache = TaskAnnotationCache(tmp_path)
+        annotations = _shapes()
+        used = annotations.shapes[0].label_id
+        cache.put(make_task(updated=_UPDATED), replace(_scope(), label_versions={used: "old"}), annotations)
+        changed = replace(_scope(job=_job(updated_date="2026-02-02")), label_versions={used: "old", used + 1: "new"})
+        assert cache.get(make_task(updated="2026-02-02"), changed) is None
+
     @pytest.mark.parametrize(
         "corrupt",
         [
@@ -875,6 +895,46 @@ def _two_jobs(api: FakeCvatApi, task_id: int, **second: str) -> None:
 
 
 class TestJobFreshness:
+    @pytest.mark.parametrize("change", ["add", "remove", "attributes", "rename"])
+    def test_only_jobs_using_changed_labels_are_refetched(
+        self, normal_fake: LoadedFixtures, tmp_path: Path, change: str
+    ) -> None:
+        task = normal_fake.tasks[0]
+        meta, annotations = normal_fake.task_data[task.id]
+        extra = LabelInfo(id=90001, name="extra")
+        shapes = [replace(s, label_id=extra.id) if s.frame > _HALF else s for s in annotations.shapes]
+        assert any(s.label_id == extra.id for s in shapes)
+        before = normal_fake._replace(
+            labels=[*normal_fake.labels, extra],
+            task_data={task.id: (meta, RawAnnotations(shapes=shapes))},
+        )
+        api = FakeCvatApi(before)
+        _two_jobs(api, task.id)
+        _fetch_task_cached(api, before, tmp_path / "before", FetchOptions())
+        labels = before.labels.copy()
+        if change == "add":
+            labels.append(LabelInfo(id=90002, name="new"))
+        elif change == "remove":
+            labels.pop()
+            shapes = [s for s in shapes if s.label_id != extra.id]
+        elif change == "rename":
+            labels[-1] = extra.model_copy(update={"name": "renamed"})
+        else:
+            labels[-1] = extra.model_copy(update={"attributes": [LabelAttributeInfo(id=1, name="size")]})
+        after = before._replace(
+            tasks=[task.model_copy(update={"updated_date": "2026-02-02T00:00:00+00:00"})],
+            labels=labels,
+            task_data={task.id: (meta, RawAnnotations(shapes=shapes))},
+        )
+        api = FakeCvatApi(after)
+        _two_jobs(api, task.id)
+        cached = _fetch_task_cached(api, after, tmp_path / "after", FetchOptions())
+        assert api.annotation_calls == []
+        assert api.job_annotation_calls == ([] if change == "add" else [502])
+        assert _task_requests(api) == {"get_task_jobs": 1, "get_task_data_meta": 1, "get_task_issues": 1}
+        fresh = _fetch_task_cached(api, after, tmp_path / "fresh", FetchOptions(use_cache=False))
+        pd.testing.assert_frame_equal(cached, fresh)
+
     def test_a_job_moved_without_touching_the_task_is_noticed(
         self, normal_fake: LoadedFixtures, tmp_path: Path
     ) -> None:
@@ -925,7 +985,7 @@ class TestJobFreshness:
         pd.testing.assert_frame_equal(cold, partial)
 
     def test_a_task_date_change_rereads_every_job(self, normal_fake: LoadedFixtures, tmp_path: Path) -> None:
-        """A label edit moves only the task date; every entry depends on it."""
+        """A task revision without a known label change still invalidates every entry."""
         fake = normal_fake
         task = fake.tasks[0]
         api = FakeCvatApi(fake)
@@ -1640,6 +1700,18 @@ class TestSharedCacheFolders:
         assert self._entries(a, fake)
         assert self._entries(b, fake)
         assert not get_task_cache_dir(fake.project.id).exists()
+
+    def test_folder_hits_need_no_s3_client(
+        self, normal_fake: LoadedFixtures, tmp_path: Path, isolated_config_path: Path
+    ) -> None:
+        self._configure(normal_fake, tmp_path, isolated_config_path)
+        api = FakeCvatApi(normal_fake, cloud_storage=_PROJECT_STORAGE)
+        with patch("cveta2.adapters.s3.task_cache.make_s3_client", return_value=FakeS3Client()) as make_client:
+            _fetch_task_cached(api, normal_fake, tmp_path / "cold", FetchOptions(), _PROJECT_STORAGE)
+            make_client.assert_called_once()
+            make_client.reset_mock()
+            _fetch_task_cached(api, normal_fake, tmp_path / "warm", FetchOptions(), _PROJECT_STORAGE)
+            make_client.assert_not_called()
 
     def test_no_cache_writes_no_entry_in_any_folder(
         self, normal_fake: LoadedFixtures, tmp_path: Path, isolated_config_path: Path, monkeypatch: pytest.MonkeyPatch

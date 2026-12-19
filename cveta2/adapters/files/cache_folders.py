@@ -23,7 +23,7 @@ import secrets
 import stat
 import threading
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile, mkstemp
 from typing import Final, Literal
@@ -438,6 +438,31 @@ FolderLook = Literal["held", "lacking", "unavailable"]
 """What one look at every folder makes of a file, without copying it."""
 
 
+def _probe_image(directories: Sequence[int], name: str) -> bool | None:
+    """Return True for a readable hit everywhere, False for a complete miss, None for a detailed check."""
+    held = 0
+    try:
+        for directory in directories:
+            try:
+                mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(mode):
+                return None
+            held += 1
+        if not held:
+            return False
+        if held != len(directories):
+            return None
+        descriptor = os.open(name, _NOFOLLOW_READ, dir_fd=directories[0])
+        try:
+            return True if stat.S_ISREG(os.fstat(descriptor).st_mode) else None
+        finally:
+            os.close(descriptor)
+    except OSError:
+        return None
+
+
 class FolderImageStore:
     """One directory of images kept the same in every shared cache folder.
 
@@ -507,6 +532,43 @@ class FolderImageStore:
             self._folders.record_error(root, error, destination.parent, action="read")
             return "other"
         return "file" if stat.S_ISREG(mode) else "other"
+
+    def probe_siblings(self, names: Sequence[str]) -> list[bool | None]:
+        """Share parent walks for one batch. Partial hits and errors need the full presence rule.
+
+        Only bare filenames reach descriptor-relative operations. Copying and writing
+        always reopen the path from the root, even when the probe saw a miss.
+        """
+        roots = self._folders.readable()
+        if (
+            len(names) <= 1
+            or not roots
+            or not _walks_by_descriptor()
+            or os.stat not in os.supports_dir_fd
+            or os.stat not in os.supports_follow_symlinks
+        ):
+            return [None] * len(names)
+        paths = [PurePosixPath(name) for name in names]
+        parent = paths[0].parent
+        if any(path.parent != parent or path.name in {"", ".."} for path in paths):
+            return [None] * len(names)
+        with ExitStack() as stack:
+            directories = []
+            for root in roots:
+                directory = root.joinpath(*self._relative_dir.parts, *parent.parts)
+                try:
+                    descriptor, _ = _open_levels(root, _parts_below(root, directory), create=False)
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    return [None] * len(names)
+                stack.callback(os.close, descriptor)
+                directories.append(descriptor)
+            if not directories:
+                return [False] * len(names)
+            if len(directories) != len(roots):
+                return [None] * len(names)
+            return [_probe_image(directories, path.name) for path in paths]
 
     def presence(self, local_name: str) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
         """Return ``holders`` and ``lacking`` of *local_name* from one look at every folder."""

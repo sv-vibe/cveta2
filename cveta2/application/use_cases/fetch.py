@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-import pandas as pd
 from loguru import logger
 
 from cveta2.application.client import ApplicationClient as CvatClient
@@ -25,12 +24,11 @@ from cveta2.application.settings import CacheProjectSettings
 from cveta2.application.use_cases.promotion import PromotionDependencies, promote_completed_annotations
 from cveta2.domain.errors import Cveta2Error
 from cveta2.domain.models import (
-    CSV_COLUMNS,
     ProjectAnnotations,
     TaskAnnotations,
     TaskInfo,
 )
-from cveta2.domain.partition import PartitionResult, partition_annotations_df
+from cveta2.domain.partition import PartitionResult, annotation_table, partition_annotations_df
 from cveta2.domain.storage import CloudStorageInfo
 
 
@@ -110,7 +108,7 @@ def fetch_project(
         logger.info(f"Запись raw.csv: прошло {deps.clock() - started:.1f} с")
 
     started = deps.clock()
-    df = pd.DataFrame(result.to_csv_rows(), columns=list(CSV_COLUMNS))
+    df = annotation_table(result.annotations)
     partition = partition_annotations_df(df, result.deleted_images)
     deps.files.write_partition_csvs(partition, output_dir)
     logger.info(f"Партиционирование и запись CSV: прошло {deps.clock() - started:.1f} с")
@@ -204,7 +202,9 @@ def _fetch_core(  # noqa: PLR0913
         needed=(cache is not None and deps.cache_folders is not None) or options.images_to_cache_folders,
         images_to_folders=options.images_to_cache_folders,
     )
-    source = None if cache is None else CachedAnnotations(cache, read=not options.force)
+    source = (
+        None if cache is None else CachedAnnotations(cache, read=not options.force, label_versions=ctx.label_versions)
+    )
     logger.info(f"Подготовка кэша аннотаций: прошло {deps.clock() - started:.1f} с")
 
     result = _fetch_and_save_tasks(
