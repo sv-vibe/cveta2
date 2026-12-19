@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.35.3 (2026-12-19)
+
+### Performance Improvements
+
+- Speed up CVAT fetch, shared cache validation and dataset exports
+  ([`77e1f37`](https://github.com/sv-vibe/cveta2/commit/77e1f37767caeba4f5fe5e4e2e4ff6d3173b03b3))
+
+
 ## v0.35.2 (2026-12-18)
 
 ### Bug Fixes
