@@ -1,191 +1,38 @@
 # cveta2 merge
 
-Объединяет два CSV с разметкой в один; если изображение есть в обоих файлах, все его строки берутся только из одного из них. Команда нужна, когда к старому датасету надо добавить новую выгрузку и сохранить уже назначенный [split](../../GLOSSARY.md#merge-and-detection-formats). Работает она только с локальными файлами: CVAT, конфигурация и терминал ей не нужны.
+**English** · [Русский](./merge.ru.md) · [Latviešu](./merge.lv.md)
 
-## Примеры
+Combine two local CSV files while keeping each image’s annotations together. Include the new deletion and in-progress lists to avoid restoring removed images. Use `--by-task` only if both files contain `task_id`. **The output path is overwritten.** Check the split assignments afterwards.
 
-Объединить старый датасет с новой выгрузкой; для изображения из обоих файлов строки берутся из `--new`:
+Check the available arguments with `cveta2 merge --help`.
+
+## Options
+
+| Argument | Purpose |
+|---|---|
+| `--old` | Previous CSV |
+| `--new` | New CSV |
+| `--deleted` | Remove images listed in the deletion file |
+| `--in-progress` | Path to `in_progress.csv` |
+| `--output` | Output file or directory for this operation |
+| `--by-task` | Resolve conflicts by task ID |
+
+## Command examples
 
 ```bash
 cveta2 merge --old old/dataset.csv --new output/dataset.csv -o merged.csv
 ```
-
-То же, но убрать [удалённые изображения](../../GLOSSARY.md#fetch-and-partition) и изображения с [переоткрытым удалением](../../GLOSSARY.md#fetch-and-partition):
 
 ```bash
 cveta2 merge --old old/dataset.csv --new output/dataset.csv \
   --deleted output/deleted.csv --in-progress output/in_progress.csv -o merged.csv
 ```
 
-Для изображения из обоих файлов взять строки из файла с более новой задачей, а не из `--new`:
-
 ```bash
 cveta2 merge --old a.csv --new b.csv --by-task -o merged.csv
 ```
 
-## Синтаксис и аргументы
-
-```text
-cveta2 merge [-h] --old OLD --new NEW [--deleted DELETED]
-             [--in-progress IN_PROGRESS] --output OUTPUT [--by-task]
-```
-
-| Аргумент | По умолчанию | Описание |
-|---|---|---|
-| `--old` | обязателен | Старый CSV, основа объединения. |
-| `--new` | обязателен | Новый CSV. |
-| `--deleted` | нет | `deleted.csv` новой выгрузки. Изображения из него убираются из результата. Подходит и старый формат: одно имя изображения на строку. |
-| `--in-progress` | нет | `in_progress.csv` новой выгрузки. Изображения с переоткрытым удалением убираются из строк `--old`. |
-| `--output`, `-o` | обязателен | Путь к результату. Существующий файл перезаписывается, недостающие каталоги создаются. |
-| `--by-task` | выкл. | Для изображения из обоих файлов выбрать файл по `task_id`, а не по порядку аргументов. Нужен столбец `task_id` в обоих файлах. |
-| `-h`, `--help` | | Показать справку и выйти. |
-
-## Как это работает
-
-1. Команда читает `--old` и `--new`. В обоих файлах нужны столбцы `image_name`, `instance_label`, `instance_shape`, `bbox_x_tl`, `bbox_y_tl`, `bbox_x_br`, `bbox_y_br`, а с `--by-task` ещё и `task_id`. Столбцы описаны в [docs/dataset-format.md](../dataset-format.md).
-2. С `--deleted` команда читает имена изображений: если первая непустая строка файла содержит `image_name`, файл читается как CSV и имена берутся из столбца `image_name`, иначе именем изображения считается каждая непустая строка.
-3. С `--in-progress` команда ищет изображения с переоткрытым удалением — те, у которых есть строка с `task_completed` = `True` (регистр букв в `True` не важен, а `1` и пустая ячейка за `True` не считаются). От файла требуется только столбец `image_name`; если нет столбца `task_completed`, флаг ничего не убирает.
-4. Команда сравнивает изображения по `image_name`, а не по отдельным строкам, и все строки одного изображения берёт из одного файла:
-   - изображение есть только в `--old` — строки из `--old`;
-   - изображение есть только в `--new` — строки из `--new`;
-   - изображение есть в обоих файлах — это [конфликт при объединении](../../GLOSSARY.md#merge-and-detection-formats); без `--by-task` строки берутся из `--new`.
-5. С `--by-task` команда находит наибольший `task_id` изображения в каждом файле: если в `--new` он больше или равен, строки берутся из `--new`, иначе из `--old`. Если в одном из файлов у изображения нет ни одного числового `task_id`, строки берутся из `--new`.
-6. Изображения из `--deleted` убираются из строк обоих файлов.
-7. Изображения с переоткрытым удалением убираются только из строк `--old`: если строки изображения взяты из `--new`, они остаются, а если с `--by-task` выбран `--old`, изображения в результате нет совсем.
-8. Команда собирает результат: сначала оставшиеся строки `--old`, затем оставшиеся строки `--new`.
-9. Команда заполняет пустой `split` (см. ниже) и записывает результат в `--output`.
-
-### Что происходит со split
-
-Команда переносит split изображения из `--old`:
-
-- Если у строки результата пустой `split`, а в `--old` у этого изображения split есть, команда копирует его из первой строки изображения в `--old`, где он заполнен.
-- Заполненный `split` в результате не меняется: если строки взяты из `--new` вместе со split, остаётся split из `--new`.
-- Если у общих изображений split заполнен в обоих файлах, команда предупреждает: `split задан в обоих датасетах для 1 изображений — используется значение из победившей стороны` (число — количество таких изображений).
-- Если в `--old` нет столбца `split` или он пуст во всех строках, команда предупреждает `В old-датасете нет данных split — пропагация split невозможна` и ничего не заполняет.
-- Новое изображение, которого нет в `--old`, сохраняет split из `--new`; если там split пустой, он так и останется пустым — назначьте его сами.
-
-### Пример
-
-Файл `old/dataset.csv`:
-
-```text
-image_name,instance_shape,instance_label,bbox_x_tl,bbox_y_tl,bbox_x_br,bbox_y_br,task_id,task_completed,split
-img_001.jpg,box,scratch,10,10,50,50,15,True,train
-img_002.jpg,box,dent,20,20,60,60,15,True,val
-img_002.jpg,box,rust,5,5,15,15,15,True,val
-img_003.jpg,box,rust,1,1,9,9,15,True,train
-img_004.jpg,box,scratch,1,1,9,9,15,True,test
-```
-
-Файл `output/dataset.csv` новой выгрузки, без split:
-
-```text
-image_name,instance_shape,instance_label,bbox_x_tl,bbox_y_tl,bbox_x_br,bbox_y_br,task_id,task_completed,split
-img_002.jpg,box,dent,22,22,62,62,20,True,
-img_003.jpg,box,rust,2,2,8,8,20,True,
-img_005.jpg,box,dent,3,3,30,30,20,True,
-```
-
-В `output/deleted.csv` есть `img_001.jpg`, а в `output/in_progress.csv` — строка `img_004.jpg` с `task_completed` = `True`. У этих двух файлов ниже показаны только столбцы, нужные для примера.
-
-Файл `output/deleted.csv`:
-
-```text
-image_name,instance_shape,task_id,task_completed
-img_001.jpg,deleted,20,True
-```
-
-Файл `output/in_progress.csv`:
-
-```text
-image_name,instance_shape,instance_label,task_id,task_completed
-img_004.jpg,box,scratch,30,False
-img_004.jpg,deleted,,20,True
-```
-
-Команда из второго примера записывает в `merged.csv`:
-
-```text
-image_name,instance_shape,instance_label,bbox_x_tl,bbox_y_tl,bbox_x_br,bbox_y_br,task_id,task_completed,split
-img_002.jpg,box,dent,22,22,62,62,20,True,val
-img_003.jpg,box,rust,2,2,8,8,20,True,train
-img_005.jpg,box,dent,3,3,30,30,20,True,
-```
-
-- `img_001.jpg` убрано: оно есть в `deleted.csv`.
-- `img_004.jpg` убрано: у него переоткрытое удаление.
-- `img_002.jpg` и `img_003.jpg` взяты из задачи 20 в `--new`, а split для них скопирован из `--old`. Строка `rust` изображения `img_002.jpg` из `--old` в результат не попала.
-- `img_005.jpg` — новое изображение, его split пуст.
-
-## Результат
-
-Команда записывает в `--output` один CSV со столбцами обоих входных файлов. Если в одном из файлов столбца с целыми числами нет или в нём есть пустая ячейка, все числа этого столбца записываются дробными: `15.0` вместо `15`. В stdout команда ничего не печатает, сообщения идут в stderr. Строки прогресса начинаются со времени, уровня (`INFO`, `WARNING`) и места в коде; в примерах это начало опущено. Сообщение об ошибке, на котором команда завершается, печатается без него.
-
-Вывод команды из примера выше:
-
-```text
-Загружен old/dataset.csv: 5 строк
-Загружен output/dataset.csv: 3 строк
-Загружен output/deleted.csv: 1 строк
-Загружен output/deleted.csv: 1 удалённых изображений
-Загружен output/in_progress.csv: 2 строк
-Пропагация split: заполнено 2 строк из old-датасета
-Результат слияния: только в old=0, только в new=1, конфликт→new=2, конфликт→old=0, удалено=1, снова в работе=1, итого строк=3
-merged.csv saved to merged.csv (3 images, 3 rows)
-```
-
-Строка `Пропагация split` появляется, только если команда заполнила хотя бы одну строку. Поля строки `Результат слияния`:
-
-| Поле | Что значит |
-|---|---|
-| `только в old`, `только в new` | Изображения только в одном файле, без удалённых. Изображения с переоткрытым удалением в `только в old` не считаются: их нет в результате. |
-| `конфликт→new`, `конфликт→old` | Изображения из обоих файлов и файл, из которого взяты их строки. Изображения из `--deleted` не считаются. С `--by-task` изображение с переоткрытым удалением не считается в `конфликт→old`: его нет в результате. |
-| `удалено` | Изображения из `--deleted`, найденные в `--old` или `--new`. |
-| `снова в работе` | Изображения с переоткрытым удалением, убранные из `--old`. |
-| `итого строк` | Строки в результате. |
-
-В последней строке — имя файла, путь и число изображений и строк. Для файлов с именами `raw.csv`, `dataset.csv`, `obsolete.csv`, `in_progress.csv` и `deleted.csv` вместо имени печатается подпись, например `Dataset CSV`: `Dataset CSV saved to merged/dataset.csv (2 images, 2 rows)`.
-
-### Коды завершения
-
-| Код | Когда |
-|---|---|
-| `0` | Результат записан. Пустой файл `--deleted` ошибкой не считается. |
-| `1` | Входной файл не найден или не читается; файл `--old`, `--new` или `--in-progress` пустой, без строки заголовка; нет обязательного столбца; не удалось записать `--output`. |
-| `2` | Неверные аргументы командной строки, например нет `--old`. |
-
-## Частые ошибки
-
-**`Ошибка: файл не найден: output/dataset.csv`**
-
-Неверный путь в `--old`, `--new`, `--deleted` или `--in-progress`.
-
-**`Ошибка: файл output/in_progress.csv пуст, нет даже строки заголовка`**
-
-Файл пустой. Возьмите его заново из [полной выгрузки](../../GLOSSARY.md#fetch-and-partition).
-
-**`Ошибка: CSV old/dataset.csv содержит нулевой байт`**
-
-Файл повреждён или это не текстовый CSV. Выгрузите его заново.
-
-**`Ошибка: не удалось прочитать CSV old/dataset.csv: 'utf-8' codec can't decode byte 0xff in position 0: invalid start byte`**
-
-Файл не в кодировке UTF-8, или pandas не может разобрать CSV, например из-за незакрытой кавычки; причина напечатана после двоеточия. Если не в UTF-8 сохранён файл `--deleted`, в сообщении нет слова `CSV`: `Ошибка: не удалось прочитать output/deleted.csv: ...`. Сохраните файл в UTF-8 или выгрузите его заново.
-
-**`Ошибка: в old/dataset.csv отсутствуют обязательные столбцы: bbox_x_br, bbox_x_tl, bbox_y_br, bbox_y_tl, instance_shape`**
-
-Это не CSV выгрузки cveta2. Проверьте, что это `dataset.csv` или его копия.
-
-**`Ошибка: --by-task требует столбец 'task_id' в old/dataset.csv, но он отсутствует.`**
-
-С `--by-task` в обоих файлах нужен `task_id`. Уберите `--by-task` или возьмите файлы со столбцом `task_id`.
-
-**`Ошибка ввода-вывода: IsADirectoryError: [Errno 21] Is a directory: 'merged'`**
-
-`--output` указывает на каталог — укажите путь к файлу. Похожее сообщение появляется, если в каталог нельзя писать.
-
-## Из Python
+## Python API
 
 ```python
 cveta2.merge(
@@ -198,8 +45,6 @@ cveta2.merge(
     by_task: bool = False,
 ) -> pandas.DataFrame
 ```
-
-Параметры совпадают с флагами. Функция записывает файл `output` и возвращает объединённую таблицу; подключение к CVAT ей не нужно. При ошибке во входных файлах она выбрасывает `cveta2.Cveta2Error`, при ошибке записи `output` — `OSError`, например `IsADirectoryError`.
 
 ```python
 import cveta2
@@ -214,8 +59,4 @@ merged = cveta2.merge(
 print(len(merged))
 ```
 
-## См. также
-
-- [Формат данных](../dataset-format.md) — столбцы CSV и файлы полной выгрузки.
-- [cveta2 fetch](fetch.md) — полная выгрузка, которая записывает `deleted.csv` и `in_progress.csv`.
-- [Сценарии работы](../workflows.md)
+[cveta2](../../README.md) · [Workflows](../workflows.md)
