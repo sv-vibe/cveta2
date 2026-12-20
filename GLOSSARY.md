@@ -1,5 +1,7 @@
 # cveta2 product glossary
 
+**English** · [Русский](./GLOSSARY.ru.md) · [Latviešu](./GLOSSARY.lv.md)
+
 Use these English and Russian terms for CVAT annotation, dataset preparation and ClearML publication. For build, test and release terminology, see `docs/adr/engineering/glossary.md`.
 
 ## Language
